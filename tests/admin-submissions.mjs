@@ -37,6 +37,7 @@ try{
  assert.equal((await req(null,'/api/admin-submissions')).status,401);
  for(const user of ['player','unsigned']){assert.equal((await req(user,'/api/admin-submissions')).status,403);assert.equal((await req(user,'/api/photo/photo-0?review=hunt')).status,403);}
  const overview=await(await req('reviewer','/api/admin-submissions?season=s')).json();
+ assert.equal(overview.defaultHunt,'active');
  assert.equal(overview.hunts.find(h=>h.id==='active').canReview,false);assert.equal(overview.hunts.find(h=>h.id==='completed').canReview,true);assert.equal(overview.hunts.find(h=>h.id==='future').title,'Hemmelige lynjaktord');assert(!JSON.stringify(overview).includes('SECRET FUTURE MOTIF'));assert(!JSON.stringify(overview).includes('SECRET DESCRIPTION'));
  assert.equal((await req('reviewer','/api/admin-submissions?challenge=active')).status,403);assert.equal((await req('reviewer','/api/photo/active-photo?review=hunt')).status,403);
  assert.equal((await review(null,verdict)).status,401);

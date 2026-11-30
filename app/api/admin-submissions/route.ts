@@ -1,3 +1,4 @@
+import {albumTimelineQuery,selectHuntAlbum,defaultHuntId} from '@/lib/current-hunt';
 import {inspectionAccess,openInspection,closeInspection} from '@/lib/hunt-inspection';
 import {canReviewOwnPhoto} from '@/lib/staff-labels';
 import {openSubmissionWindow} from '@/lib/submission-window';
@@ -11,11 +12,11 @@ export const POST=wrap(async(req:Request)=>{origin(req);const reviewer=await sta
 export const GET=wrap(async(req:Request)=>{
  const reviewer=await staff(req),q=new URL(req.url).searchParams,now=Date.now(),challenge=q.get('challenge');
  if(!challenge){
-  const seasons=await all('SELECT id,name,start,end FROM seasons ORDER BY start DESC');
+  const seasons=await all(albumTimelineQuery,now,now);
   const selected=q.get('season');if(selected&&!seasons.some((s:any)=>s.id===selected))fail('Albumet finnes ikke.',404);
-  const season=seasons.find((s:any)=>s.id===selected)||seasons.find((s:any)=>s.start<=now&&!s.end)||seasons[0]||null;
+  const {selected:season}=selectHuntAlbum(seasons,now,selected);
   const rows=season?await all('SELECT c.id,c.title,c.start,c.end,c.day,c.daily,COALESCE(g.lightning,0) lightning,(SELECT COUNT(*) FROM submissions WHERE challenge=c.id) count,EXISTS(SELECT 1 FROM submissions WHERE challenge=c.id AND user=?) own FROM challenges c LEFT JOIN game_hunts g ON g.challenge=c.id WHERE c.season=? AND c.start IS NOT NULL ORDER BY c.start DESC,c.id',reviewer.userId,season.id):[];
-  return json({canReopen:reviewer.role==='owner',seasons,season:season?.id||null,now,hunts:rows.map((c:any)=>{const canReview=canReviewHunt(c,!!c.own,now);return {...c,title:canReview?c.title:c.lightning?'Hemmelige lynjaktord':'Hemmelige jaktord',canReview,lockedReason:canReview?null:c.start>now?'Jakten har ikke startet.':'Lever ditt eget bilde, eller vent til jaktens slutt.'}})});
+  return json({canReopen:reviewer.role==='owner',seasons,season:season?.id||null,defaultHunt:defaultHuntId(rows,now),now,hunts:rows.map((c:any)=>{const canReview=canReviewHunt(c,!!c.own,now);return {...c,title:canReview?c.title:c.lightning?'Hemmelige lynjaktord':'Hemmelige jaktord',canReview,lockedReason:canReview?null:c.start>now?'Jakten har ikke startet.':'Lever ditt eget bilde, eller vent til jaktens slutt.'}})});
  }
  const c=await requireHuntReview(str(challenge,100),reviewer.userId,now),user=q.get('user');
  const access=await inspectionAccess(reviewer,c.id,now);if(!access)return json({requiresAccess:true,challenge:{id:c.id,title:c.title},items:[],participants:[]});
