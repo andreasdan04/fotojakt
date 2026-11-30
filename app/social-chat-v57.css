@@ -1,0 +1,17 @@
+.friend-hub-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap}
+.friend-hub-heading h2,.friend-hub-sub h3{margin-bottom:.25rem}
+.friend-hub-heading p{margin:.2rem 0 0}
+.friend-hub-sub,.friend-outgoing{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)}
+.friend-hub .friend-hub-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.friend-hub .friend-hub-row:last-child{border-bottom:0}
+.friend-hub-actions{display:flex;align-items:center;gap:.5rem}
+.friend-hub-actions details{position:relative}
+.friend-hub-actions summary{cursor:pointer;padding:.55rem .45rem;color:var(--muted-foreground);font-size:.85rem}
+.friend-hub-more{display:flex;flex-direction:column;gap:.35rem;position:absolute;right:0;top:100%;z-index:4;width:max-content;padding:.4rem;background:var(--card);border:1px solid var(--border);border-radius:.65rem;box-shadow:0 8px 20px #0002}
+.chat-overview-toolbar{display:flex;gap:.75rem;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:.65rem}
+.chat-overview-toolbar .field{flex:1 1 12rem;max-width:23rem;margin:0}
+.chat-compose-info{max-width:1200px;margin:.25rem auto 0;color:var(--muted-foreground);font-size:.75rem}
+.chat-compose-info summary{cursor:pointer;width:fit-content}
+.chat-compose-info .chat-compose-hint{margin:.3rem 0 .15rem}
+.chat-message-actions details>summary{cursor:pointer;min-width:2rem;min-height:2rem;display:grid;place-items:center;border-radius:.35rem}
+.chat-message-menu{display:flex;align-items:center;gap:.25rem;margin-top:.25rem}

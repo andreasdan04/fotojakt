@@ -1,8 +1,9 @@
 export {rank} from './scoring';
 import {env} from 'cloudflare:workers';
+import {diagnosticBinding,diagnosticDatabase,withRequestDiagnostics} from './diagnostics';
 import {currentUser,digest} from './auth';
 import {roleFor,acceptanceFor} from './staff';
-export const db=()=>{const d=(env as any).DB;if(!d)throw Error('Databasen er midlertidig utilgjengelig. Prøv igjen.');return d};
+export const db=()=>diagnosticBinding(()=>{const d=(env as any).DB;if(!d)throw Error('Databasen er midlertidig utilgjengelig. Prøv igjen.');return diagnosticDatabase(d)});
 export const bucket=()=>{const b=(env as any).BUCKET;if(!b)throw Error('Bildelagringen er midlertidig utilgjengelig.');return b};
 export const one=async(sql:string,...args:any[])=>db().prepare(sql).bind(...args).first();
 export const all=async(sql:string,...args:any[])=>(await db().prepare(sql).bind(...args).all()).results;
@@ -17,5 +18,5 @@ export async function headJudge(req:Request){const u=await staff(req);if(!['owne
 export async function siteOwner(req:Request){const u=await admin(req);const o=await one("SELECT value FROM settings WHERE key='owner'");if(o?.value!==u.userId)fail('Bare eieren kan endre administratortilgang og spilloppsett.',403);return u}
 export function origin(req:Request){const o=req.headers.get('origin');if(o&&o!==new URL(req.url).origin)fail('Ugyldig forespørsel.',403)}
 export const json=(data:any,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
-export const wrap=(fn:any)=>async(req:Request,ctx:any)=>{try{return await fn(req,ctx)}catch(e:any){console.error('Foto Jakt request failed',e.status||500);return json({error:e.status?e.message:'Noe gikk galt. Prøv igjen om litt.'},e.status||500)}};
+export const wrap=withRequestDiagnostics;
 export const str=(v:any,n=150)=>{if(typeof v!=='string'||!v.trim()||v.trim().length>n)fail('Fyll inn gyldig tekst.');return v.trim()};

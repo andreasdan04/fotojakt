@@ -15,3 +15,10 @@ const labels={};vm.runInNewContext(ts.transpileModule(await readFile('lib/staff-
 for(const role of ['owner','administrator','head_judge','judge'])assert.equal(labels.isStaffRole(role),true);for(const role of ['player',undefined,null,'fake'])assert.equal(labels.isStaffRole(role),false);
 const source=await readFile('app/hunt.tsx','utf8');assert(source.includes('isStaffRole(data.adminAccess?.role)&&<a'));assert(source.includes('j.title,details:j.details,started:j.started'),'word comes directly from the server start response');assert(source.includes('viewGeneration.current++'),'old polling responses cannot hide the newly opened word');
 console.log('PASS: server/monotonic timing, wrong phone date/timezone, cached lease, offline restart guard, online reanchor, all staff navigation roles and immediate start flow.');
+
+const {syncDisplayClock}=exports;
+wall=server+86400000;let display=syncDisplayClock(server);assert.equal(clockNow(display),server,'first sync ignores an incorrect device wall clock');
+mono+=4000;display=syncDisplayClock(server+3500,display);assert.equal(clockNow(display),server+4000,'slow poll never rewinds the synchronized display');
+mono+=100;display=syncDisplayClock(server+4500,display);assert.equal(clockNow(display),server+4500,'newer server time advances display');
+const scoring=anchorClock(server+4300);assert.equal(clockNow(scoring),server+4300,'capture lease time remains independent from display smoothing');
+console.log('PASS: display-only monotonic poll synchronization without changing capture timestamps.');

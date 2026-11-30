@@ -1,10 +1,10 @@
+import {huntPoints} from './scoring';
 import {rank,all} from './server';
 import {groupAudienceSql} from './groups';
 import {osloDay} from './daily';
 const ordered=(photos:any[],id:string)=>photos.filter(s=>s.challenge===id&&s.valid).sort((a,b)=>a.elapsed-b.elapsed||a.submitted-b.submitted||a.id.localeCompare(b.id));
-const points=(place:number)=>place<0?0:Math.max(1,[10,7,5,3,2][place]||1);
 export function huntSummaries(hunts:any[],photos:any[],members:any[],user:string,now:number){
- return hunts.filter(c=>c.start&&c.end<=now).map(c=>{const list=ordered(photos,c.id),place=list.findIndex(s=>s.user===user);const before=rank(hunts,photos.filter(s=>s.submitted<c.end),members,c.end-1),after=rank(hunts,photos.filter(s=>s.submitted<=c.end),members,c.end);const b=before.findIndex(r=>r.id===user),a=after.findIndex(r=>r.id===user);return {id:c.id,title:c.title,end:c.end,winner:list[0]?{id:list[0].id,name:list[0].name||members.find(m=>m.id===list[0].user)?.name,elapsed:list[0].elapsed}:null,points:place<0?0:c.id.startsWith('lightning:')?(place===0?3:1):points(place)+(list[place]?.bonus_points||0),place:place<0?null:place+1,before:b<0?null:b+1,after:a<0?null:a+1,change:b<0||a<0?null:b-a}}).sort((a,b)=>b.end-a.end);
+ return hunts.filter(c=>c.start&&c.end<=now).map(c=>{const list=ordered(photos,c.id),place=list.findIndex(s=>s.user===user);const before=rank(hunts,photos.filter(s=>s.submitted<c.end),members,c.end-1),after=rank(hunts,photos.filter(s=>s.submitted<=c.end),members,c.end);const b=before.findIndex(r=>r.id===user),a=after.findIndex(r=>r.id===user);return {id:c.id,title:c.title,end:c.end,winner:list[0]?{id:list[0].id,photoDeleted:list[0].key==='',name:list[0].name||members.find(m=>m.id===list[0].user)?.name,elapsed:list[0].elapsed}:null,points:huntPoints(c,place,list[place]),place:place<0?null:place+1,before:b<0?null:b+1,after:a<0?null:a+1,change:b<0||a<0?null:b-a}}).sort((a,b)=>b.end-a.end);
 }
 export async function seasonSummaries(user:string,now:number){
  const seasons=await all('SELECT DISTINCT a.* FROM seasons a JOIN challenges c ON c.season=a.id JOIN submissions s ON s.challenge=c.id WHERE s.user=? ORDER BY a.start DESC',user);

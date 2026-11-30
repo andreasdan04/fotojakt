@@ -1,9 +1,14 @@
+import {chatRetention} from '@/lib/chat-retention';
+import {exportWallChoices} from '@/lib/photo-wall';
+import {photoRetention} from '@/lib/photo-retention';
 import {identity,origin,one,all,wrap,fail} from '@/lib/server';
 import {verifyPrivacyPin,privacySettings} from '@/lib/privacy';
 export const dynamic='force-dynamic';
 export const POST=wrap(async(req:Request)=>{origin(req);const u=await identity(),b:any=await req.json();await verifyPrivacyPin(req,u.userId,b.pin);const id=u.userId;
 const account=await one('SELECT id,name,username,email,status,joined,approved FROM members WHERE id=?',id);
-const data:any={version:'2026-10-06.1',exportedAt:new Date().toISOString(),account,preferences:await privacySettings(id),profile:(await one('SELECT value FROM settings WHERE key=?','profile:'+id))?.value||'{}'};
+const data:any={chatRetention:await chatRetention(id),photoRetention:await photoRetention(id),version:'2026-10-10.3',exportedAt:new Date().toISOString(),account,preferences:await privacySettings(id),profile:(await one('SELECT value FROM settings WHERE key=?','profile:'+id))?.value||'{}'};
+data.photoWall=await exportWallChoices(id);
+data.photoConsentHistory=(await all("SELECT value FROM settings WHERE substr(key,1,length(?))=? ORDER BY json_extract(value,'$.recordedAt')",'photo-consent:'+id+':','photo-consent:'+id+':')).map((r:any)=>JSON.parse(r.value));
 const agreement=(await one('SELECT value FROM settings WHERE key=?','admin-agreement:'+id))?.value;data.adminAgreement=agreement?JSON.parse(agreement):null;
 data.staffAcceptances=(await all('SELECT id,name,role,version,document,signature,created,revoked FROM staff_acceptances WHERE user=? ORDER BY created',id)).map((r:any)=>({...r,signature:JSON.parse(r.signature)}));
 data.judgeDecisions=await all('SELECT id,submission,kind,status,reason,created,current FROM review_decisions WHERE actor=? ORDER BY created',id);

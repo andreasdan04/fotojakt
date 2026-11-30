@@ -1,3 +1,4 @@
+import {photoRetention,PHOTO_WARNING_DAYS} from './photo-retention';
 import {chatRooms,publicChatRoom} from './chat-notifications';
 import {WORD_CHANGED_MESSAGE,POLL_OPEN_MESSAGE} from './replace-word';
 import {audienceSql} from './groups';
@@ -11,6 +12,7 @@ export async function inboxItems(user:string){
  const changes=await all("SELECT n.*,c.season,p.status pollStatus FROM hunt_changes n JOIN challenges c ON c.id=n.challenge LEFT JOIN difficulty_polls p ON p.id=n.poll WHERE n.user=? AND (n.kind!='difficulty-poll' OR p.status!='open' OR EXISTS(SELECT 1 FROM starts a WHERE a.challenge=n.challenge AND a.user=n.user)) ORDER BY n.created DESC LIMIT 50",user);
  const decisions=await all("SELECT d.id,d.kind,d.status,d.reason,d.created,s.challenge,c.season FROM review_decisions d JOIN submissions s ON s.id=d.submission JOIN challenges c ON c.id=s.challenge WHERE s.user=? AND d.current=1 ORDER BY d.created DESC LIMIT 50",user);
  const appeals=await all("SELECT a.id,a.status,a.resolution,a.resolved,s.challenge,c.season FROM review_appeals a JOIN review_decisions d ON d.id=a.decision JOIN submissions s ON s.id=d.submission JOIN challenges c ON c.id=s.challenge WHERE a.user=? AND s.user=? AND a.status IN('approved','rejected') ORDER BY a.resolved DESC LIMIT 50",user,user);
+ const retention=await photoRetention(user);
  const chats=[...await chatRooms(user),await publicChatRoom(user)];
  return [
  ...decisions.map((d:any)=>({id:'decision:'+d.id,kind:'review',title:(d.kind==='bonus'?'Bonusvurdering':'Bildesak')+(d.status==='approved'?' godkjent':' avslått'),detail:d.reason.slice(0,140),created:d.created,hunt:d.challenge,season:d.season})),
@@ -21,7 +23,7 @@ export async function inboxItems(user:string){
   ...invitations.map((r:any)=>({id:'group:'+r.id+':'+r.created,kind:'group',group:r.id,title:'Invitasjon til '+r.name,detail:'Fra '+r.inviter,created:r.created})),
   ...comments.map((r:any)=>({id:'comment:'+r.id,kind:r.reply?'reply':'comment',title:r.name+(r.reply?' svarte på kommentaren din':' kommenterte bildet ditt'),detail:r.body.slice(0,140),created:r.created,hunt:r.challenge,season:r.season})),
   ...reactions.map((r:any)=>({id:'reaction:'+r.id+':'+r.emoji,kind:'reaction',title:r.name+' reagerte '+r.emoji+' på bildet ditt',detail:'Se bildet',created:0,hunt:r.challenge,season:r.season})),
- ].sort((a,b)=>b.created-a.created).slice(0,150);
+ ].sort((a,b)=>Number(b.kind==='photo-retention')-Number(a.kind==='photo-retention')||b.created-a.created).slice(0,150);
 }
 export async function inboxSeen(user:string):Promise<string[]>{
  const row=await one('SELECT value FROM settings WHERE key=?','inbox_seen:'+user);

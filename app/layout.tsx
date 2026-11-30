@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import SeasonalTheme from './seasonal-theme';
 import ColorTheme from './color-theme';
+import {holidayTheme} from '@/lib/holiday-theme';
 import {isPinkRibbonActive} from '@/lib/pink-ribbon';
 
 export const metadata: Metadata = {
@@ -23,9 +24,10 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const season=holidayTheme();
   return (
     <html lang="nb" suppressHydrationWarning>
-      <body className="antialiased" data-pink-ribbon={String(isPinkRibbonActive())} suppressHydrationWarning><ColorTheme><SeasonalTheme/>{children}<footer className="site-footer"><span>© {new Date().getFullYear()} Foto Jakt</span><a href="/personvern">Personvern</a><a href="https://foto-jakt.no">foto-jakt.no</a></footer></ColorTheme></body>
+      <body className="antialiased" data-holiday={season} data-pink-ribbon={String(isPinkRibbonActive())} suppressHydrationWarning><ColorTheme><SeasonalTheme/>{children}<footer className="site-footer"><span>© {new Date().getFullYear()} Foto Jakt</span><a href="/personvern">Personvern</a><a href="https://foto-jakt.no">foto-jakt.no</a></footer></ColorTheme></body>
     </html>
   );
 }

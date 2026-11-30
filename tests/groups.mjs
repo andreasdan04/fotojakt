@@ -45,7 +45,7 @@ assert.equal((await social('lars',{action:'answer-group',group,accept:true})).st
 assert.equal((await social('nova',{action:'invite-group',group,user:lars})).status,200);
 assert.equal((await social('lars',{action:'answer-group',group,accept:true})).status,200);
 await db.prepare("INSERT INTO seasons(id,name,start) VALUES('album','Test',1)").run();await db.prepare("INSERT INTO challenges(id,season,title,start,end,duration,created) VALUES('hunt','album','stein',1,2,1,1)").run();
-for(const [id,user] of [['p1','early'],['p2',nova],['p3',lars]]){await db.prepare('INSERT INTO submissions(id,challenge,user,key,submitted,elapsed) VALUES(?,?,?,?,?,?)').bind(id,'hunt',user,id,1,1000).run();await (await mf.getR2Bucket('BUCKET')).put(id,'jpeg');}
+for(const [id,user] of [['p1','early'],['p2',nova],['p3',lars]]){await db.prepare('INSERT INTO submissions(id,challenge,user,key,submitted,elapsed) VALUES(?,?,?,?,?,?)').bind(id,'hunt',user,id,now-1000,1000).run();await (await mf.getR2Bucket('BUCKET')).put(id,'jpeg');}
 const ids=async user=>(await req(user)).data.challenges.find(c=>c.id==='hunt').submissions.map(p=>p.id).sort();
 assert.deepEqual(await ids('early'),['p1']);assert.deepEqual(await ids('admin'),['p1'],'admin does not bypass group privacy');assert.deepEqual(await ids('nova'),['p2','p3']);
 const outsider=(await req('early',undefined,'/api/hunt?profile='+lars));assert.equal(outsider.status,200);assert.equal(outsider.data.canSeePhotos,false);assert.deepEqual(outsider.data.photos,[]);assert.equal(outsider.data.profile.friendCount,null,'friend count is private until explicitly enabled');assert.equal(outsider.data.friendship,null);

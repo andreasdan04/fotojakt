@@ -1,3 +1,4 @@
+import {CHRISTMAS_ALBUM,applyChristmasHunts} from './christmas-hunts';
 import {describeWords,genericDescription} from './word-descriptions';
 import {wordMeaning} from './word-meanings';
 import {approvedWordBank} from './word-box';
@@ -23,7 +24,7 @@ export async function createAlbum(b:any){
  try{await d.batch(statements)}catch{fail('Datoene ble opptatt av et annet album. Last siden på nytt.',409)}return {ok:true,id,days:days.length};
  }finally{await run("UPDATE settings SET value='0' WHERE key='ai_album_lock' AND value=?",lease)}
 }
-export async function startDaily(id:string,m:any){const now=Date.now();const c=await one('SELECT c.* FROM challenges c JOIN seasons s ON s.id=c.season WHERE c.id=? AND c.daily=1 AND s.end IS NULL AND c.start<=? AND c.end>?',id,now,now);if(!c)fail('Dagens ord er ikke åpent. Nye jakter åpner kl. 06.00 og 14.00 norsk tid.');await requireDailyAccess(c,m.id,now);await run('INSERT OR IGNORE INTO starts(challenge,user,started) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM challenges WHERE id=? AND revision=?)',id,m.id,now,id,c.revision);const attempt=await one('SELECT started FROM starts WHERE challenge=? AND user=?',id,m.id);if(!attempt)fail('Oppgaven er slettet.');if((await one('SELECT revision FROM challenges WHERE id=?',id))?.revision!==c.revision)fail('Jaktordet er byttet. Start på nytt.',409);return {ok:true,title:c.title,details:c.details,bonus:c.bonus,revision:c.revision,started:attempt.started,now:Date.now()};}
+export async function startDaily(id:string,m:any){const now=Date.now();const c=await one('SELECT c.* FROM challenges c JOIN seasons s ON s.id=c.season WHERE c.id=? AND c.daily=1 AND s.end IS NULL AND c.start<=? AND c.end>?',id,now,now);if(!c)fail('Dagens ord er ikke åpent. Nye jakter åpner kl. 06.00 og 14.00 norsk tid.');await requireDailyAccess(c,m.id,now);await run('INSERT OR IGNORE INTO starts(challenge,user,started) SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM challenges WHERE id=? AND revision=?)',id,m.id,now,id,c.revision);const attempt=await one('SELECT started FROM starts WHERE challenge=? AND user=?',id,m.id);if(!attempt)fail('Oppgaven er slettet.');if((await one('SELECT revision FROM challenges WHERE id=?',id))?.revision!==c.revision)fail('Jaktordet er byttet. Start på nytt.',409);return {ok:true,title:c.title,details:c.details,revision:c.revision,started:attempt.started,now:Date.now()};}
 
 async function generateWords(days:string[],previous:any[],movement:boolean[]){
  const bank=[...new Set([...NORWEGIAN_WORDS,...await approvedWordBank()])];
@@ -63,11 +64,11 @@ export async function upgradeFutureDaily(now=Date.now()){
  });await d.batch(q);await upgradeHuntWindows(now);
 }
 export async function refreshFutureWords(){
- await upgradeFutureDaily();const now=Date.now(),lease=String(now+120000);
+ await upgradeFutureDaily();await applyChristmasHunts();const now=Date.now(),lease=String(now+120000);
  const lock=await run("INSERT INTO settings(key,value) VALUES ('ai_album_lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER)<?",lease,now);
  if(!lock.meta.changes)fail('AI jobber allerede. Vent litt.',409);
  try{
- const rows=await all('SELECT c.* FROM challenges c JOIN seasons s ON s.id=c.season WHERE c.daily=1 AND c.start>? AND s.end IS NULL ORDER BY c.start',now);
+ const rows=await all('SELECT c.* FROM challenges c JOIN seasons s ON s.id=c.season WHERE c.daily=1 AND c.start>? AND s.end IS NULL AND c.season<>? ORDER BY c.start',now,CHRISTMAS_ALBUM);
  if(!rows.length)fail('Det er ingen fremtidige ord å oppdatere.');
  const history=await all('SELECT title,day FROM challenges WHERE daily=1');
  const selected:any[]=[];const words:string[]=[];

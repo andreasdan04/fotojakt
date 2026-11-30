@@ -1,6 +1,6 @@
 import {dispatchReviewNotices} from './review-notifications';
 import {afternoonLocked} from './hunt-times';
-import {ensureGames,processBonuses} from './game';
+import {ensureGames} from './game';
 import {processChatReviews} from './chat-moderation';
 import {dispatchInvitations} from './invitation-push';
 import {ensureWordDescriptions} from './word-descriptions';
@@ -49,7 +49,7 @@ async function sendExpoPush(sub:any,payload:any,ttl:number){
 }
 export async function sendPush(sub:any,payload:any,ttl=300){
  if(!await notificationsEnabled(sub.user)||!await one('SELECT id FROM push_subscriptions WHERE id=? AND user=?',sub.id,sub.user))return 410;
- const preview=await one('SELECT value FROM settings WHERE key=?','privacy:'+sub.user);if(!preview||JSON.parse(preview.value).pushPreview!==true){payload={...payload,title:'Foto Jakt',body:SOCIAL_KINDS.includes(payload.kind)?'Du har en ny beskjed i Foto Jakt. Åpne appen for å se den.':'En fotojakt venter på deg. Åpne Foto Jakt.',tag:payload.tag};}
+ const preview=await one('SELECT value FROM settings WHERE key=?','privacy:'+sub.user);if(!preview||JSON.parse(preview.value).pushPreview!==true){payload={...payload,title:'Foto Jakt',body:SOCIAL_KINDS.includes(payload.kind)?'Du har en ny beskjed i Foto Jakt. Åpne appen for å se den.':String(payload.kind).startsWith('christmas-2026-')?'Det er en ny oppdatering om Julejakten. Åpne Foto Jakt.':'En fotojakt venter på deg. Åpne Foto Jakt.',tag:payload.tag};}
  if(sub.provider==='expo')return sendExpoPush(sub,payload,ttl);
  if(!pushConfigured())throw Error('Push is not configured');
  validateSubscription({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}});
@@ -64,7 +64,7 @@ export async function dispatchPush(){
  const lock=await run('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(value AS INTEGER)<?','push_scheduler_lock',lease,now);
  if(!lock.meta.changes)return {busy:true,sent:0};
  try{
-  await ensureGames(now);await processBonuses(now);await settleDifficultyPolls(now);await upgradeFutureDaily(now);await applyApprovedWords(now);await ensureWordDescriptions(now);await cleanDeletedPhotos();await settleReports();
+  await ensureGames(now);await settleDifficultyPolls(now);await upgradeFutureDaily(now);await applyApprovedWords(now);await ensureWordDescriptions(now);await cleanDeletedPhotos();await settleReports();
   if(!pushConfigured()&&!await one("SELECT id FROM push_subscriptions WHERE provider='expo' LIMIT 1"))throw Error('Push keys are missing');
   await run('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','push_scheduler_seen',String(now));
   const challenges=await all('SELECT c.* FROM challenges c JOIN seasons s ON s.id=c.season WHERE s.end IS NULL AND c.start IS NOT NULL AND c.end>?',now);

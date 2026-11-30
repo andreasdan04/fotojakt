@@ -7,3 +7,9 @@ export function clockNow(clock:HuntClock){
  if(!Number.isFinite(delta)||delta<0)throw Error('Enhetsklokken er endret. Koble til nettet for å klargjøre kameraet på nytt.');
  return clock.server+delta;
 }
+
+// Display only: polling jitter must not rewind an already synchronized timer.
+// Capture leases intentionally keep their own server anchor for scored times.
+export function syncDisplayClock(server:number,previous?:HuntClock):HuntClock{
+ return anchorClock(previous?Math.max(server,clockNow(previous)):server);
+}

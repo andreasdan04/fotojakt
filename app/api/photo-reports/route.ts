@@ -10,11 +10,12 @@ export const GET=wrap(async(req:Request)=>{
  const reviewer=await admin(req),now=Date.now();
  // Older clients report via the voting endpoint. Include those reports without
  // duplicating a photo that already has an open direct-to-admin report.
- const rows=await all(`SELECT r.id reportId,r.source,r.reason reportReason,r.created reportedAt,COALESCE(mr.name,'Slettet bruker') reporterName,s.id,s.user,s.valid,s.note,s.caption,mp.name,c.id challenge,c.title,c.details,c.start,c.end,EXISTS(SELECT 1 FROM submissions own WHERE own.challenge=c.id AND own.user=?) own
+ const rows=await all(`SELECT r.id reportId,r.source,r.reason reportReason,r.created reportedAt,json_extract(wr.value,'$.comment') wallComment,json_extract(wc.value,'$.text') wallCommentText,COALESCE(mr.name,'Slettet bruker') reporterName,s.id,s.user,s.valid,s.note,s.caption,mp.name,c.id challenge,c.title,c.details,c.start,c.end,EXISTS(SELECT 1 FROM submissions own WHERE own.challenge=c.id AND own.user=?) own
  FROM (SELECT id,submission,reporter,reason,created,'admin' source FROM photo_admin_reports WHERE status='open'
  UNION ALL SELECT 'vote:'||r.submission id,r.submission,r.reporter,r.reason,r.created,'vote' source FROM photo_reports r WHERE r.status!='admin' AND NOT EXISTS(SELECT 1 FROM photo_admin_reports direct WHERE direct.submission=r.submission AND direct.status='open')) r
+ LEFT JOIN settings wr ON r.source='admin' AND wr.key='wall-report:'||r.id AND json_extract(wr.value,'$.photo')=r.submission LEFT JOIN settings wc ON wc.key='wall-comment:'||r.submission||':'||json_extract(wr.value,'$.comment')
  JOIN submissions s ON s.id=r.submission JOIN challenges c ON c.id=s.challenge LEFT JOIN members mr ON mr.id=r.reporter JOIN members mp ON mp.id=s.user ORDER BY r.created DESC,r.id`,reviewer.userId);
- const reports=rows.filter((r:any)=>canReviewHunt(r,!!r.own,now)).slice(0,100).map(({own,...r}:any)=>({...r,canJudge:r.user!==reviewer.userId}));
+ const reports=rows.filter((r:any)=>canReviewHunt(r,!!r.own,now)).slice(0,100).map(({own,...r}:any)=>r.wallComment?{reportId:r.reportId,source:r.source,reportedAt:r.reportedAt,reportReason:r.reportReason,reporterName:r.reporterName,id:r.id,wallComment:r.wallComment,wallCommentText:r.wallCommentText}:{...r,canJudge:r.user!==reviewer.userId});
  const lockedReports=rows.filter((r:any)=>!canReviewHunt(r,!!r.own,now)).slice(0,100).map((r:any)=>({reportId:r.reportId,reportedAt:r.reportedAt,end:r.end,lockedReason:r.start>now?'Jakten har ikke startet.':'Lever ditt eget bilde, eller vent til jaktens slutt.'}));
  await auditPrivacyRead(reviewer.userId,'photo-report-list',reports.map((r:any)=>r.id));return json({reports,lockedReports,total:rows.length,now});
 });

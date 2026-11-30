@@ -1,5 +1,7 @@
 # Foto Jakt – personvern og drift
 
+Oppdatert bildelagring 10. oktober 2026: se [photo-storage-2026-10-10.md](photo-storage-2026-10-10.md). Nytt valg 90 dager eller samtykkebasert langtidslagring erstatter tidligere bildeperioder i dette historiske driftsnotatet. Ubesvarte eksisterende brukere beholder 180-dagersregel/registrert forlengelse. Chat/vedlegg: 90 dager.
+
 Dato: 7. oktober 2026. Eier/kontakt valgt av Andreas: Andreas Danielsen, anddan2004@icloud.com. Fremtidig kontaktadresse: kontakt@foto-jakt.no (tas i bruk når postkassen er aktivert). Produktmålgruppe valgt: minst 13 år. Rapportens kodepunkter er behandlet, men avtaler og faktisk leverandørdrift kan ikke verifiseres fra kildekoden alene.
 
 | Rapportpunkt | Gjennomført | Gjenstår / driftskontroll |
@@ -72,3 +74,9 @@ Adminfanen «Innleveringer» gir saks-/jukskontroll av jaktbilder fra alle bruke
 Eieren tildeler/fjerner adminroller. Alle administratorer må registrere fullt navn, e-post, postadresse og skrevet navn som elektronisk underskrift før saksinnsyn. Gjeldende taushetstekst og versjon lagres med aksepttid. Dette er en elektronisk aksept, ikke BankID eller verifisert identitet. Bare personen selv og eieren kan hente opplysningene. Opplysningene slettes normalt 90 dager etter tilbakekalling; øvrige kontorettigheter og sletting består. Tilgangsendringer loggføres uten adresse/underskrift, og aktive sesjoner tilbakekalles. Operatøren må vurdere adressebehovet, interesseavveining, erklæringsteksten og om innloggingsstyrke/MFA er tilstrekkelig for hver admin. Godkjenningsflyten erstatter ikke opplæring eller databehandleravtaler.
 
 Alle valgte bonusoppdrag vurderes manuelt av signerte administratorer med begrunnelse. +2 poeng ved godkjenning; tid beholdes. Kø, bilde og vurdering krever egen innlevering/jaktens slutt. Bonusvalget må være aktivt og bildet gyldig. Lokal ordliste flagger hele ord/fraser til admin; den forstår ikke sammenhengen. Gamle pending-chatkontroller dreneres lokalt i avgrensede batcher. Ferdige saker bevares etter eksisterende frister.
+
+## v57: bildevegg og meldingshistorikk
+
+- Offentlig profil er av som standard. Nytt publikum krever en versjonert, tydelig bekreftelse for hele bildehistorikken, og tidligere enkeltbildevalg gjelder ikke. Bare visningsklare og gyldige bilder fra avsluttede jakter er med. Brukernavn og bildets faktiske motiv er offentlig, ikke e-post, fullt visningsnavn, tidligere bildetekst eller spillresultater. Behandle synlig bildeinnhold som offentlig der deling er aktiv; ingen teknisk løsning kan trekke tilbake skjermbilder hos andre. Eksisterende tilgang til resultatlisten og venneoppdagelse må holdes adskilt fra offentlig profil.
+- Meldingshistorikk: varsle om 90 dagers standard og valgfritt lengre liv for egne, nye venne- og gruppemeldinger. Den som sender, kan velge og trekke tilbake. Ikke bruk endringen som begrunnelse for å beholde gamle meldinger, felleschat, dommerchat eller andres innhold utover reglene som allerede gjelder.
+- Gjennomgå behov, åpne rapporter, inaktive kontoer og hvordan blokkering, sletting og gjenoppretting virker minst ved vesentlige tjenesteendringer og ved årlig gjennomgang. Dokumenter konkret formål og eventuelle endringer; «andre apper gjør det» er ikke grunnlag alene.

@@ -38,7 +38,7 @@ const html=extra=>renderToStaticMarkup(React.createElement(AppSettings,{app:{...
 let result=html({pushChecked:false,config:null});assert.match(result,/Sjekker varslingsstatus/);assert.match(result,/data-slot="skeleton"/);assert.doesNotMatch(result,/Slå på pushvarsler|Tillat pushvarsler/);
 result=html({});assert.match(result,/Varsler er på for denne enheten/);assert.doesNotMatch(result,/Slå på pushvarsler/);
 for(const extra of [{permission:'denied',registered:false},{pushSupported:false,registered:false},{config:{...app.config,notificationsEnabled:false}},{config:null,statusError:'Kan ikke sjekke'}])assert.doesNotMatch(html(extra),/Slå på pushvarsler/);
-assert.match(html({permission:'default',registered:false}),/Slå på pushvarsler/);
+const install=html({ios:true,permission:'default',registered:false});assert.match(install,/Foto Jakt varsle uten Expo-appen/);assert.match(install,/Slå på pushvarsler/);assert(!install.slice(install.indexOf('Denne enheten'),install.indexOf('Slå på pushvarsler')).includes('<details'), 'device activation has a visible section');
 const {LoadingBlock}=load('app/loading-states.tsx');
 for(const kind of ['hunt','profile','rows','photos','feed','stats','chat','settings']){const result=renderToStaticMarkup(React.createElement(LoadingBlock,{kind}));assert.match(result,/aria-busy="true"/);assert.match(result,/data-slot="skeleton"/)}
 const hunt=fs.readFileSync('app/hunt.tsx','utf8');

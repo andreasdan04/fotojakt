@@ -51,6 +51,18 @@ await db.prepare("DELETE FROM settings WHERE key LIKE 'push_test:%'").run();
 const gone=await post('/api/push',{action:'test',endpoint:expoToken},otherCookie);assert.equal(gone.status,400);
 assert.equal((await db.prepare('SELECT COUNT(*) n FROM push_subscriptions').first()).n,0);
 
+// Migration: remove only the old app's registered token, not other devices.
+const oldToken='ExpoPushToken[oldsyntheticdevice123]',replacementToken='ExpoPushToken[replacementdevice123]';
+const oldDevice=await (await post('/api/push',{action:'subscribe-native',token:oldToken},cookie)).json();
+const replacement=await (await post('/api/push',{action:'subscribe-native',token:replacementToken},cookie)).json();
+assert(oldDevice.id&&replacement.id&&oldDevice.id!==replacement.id);
+assert.equal((await post('/api/privacy',{action:'revoke-device',id:oldDevice.id},otherCookie)).status,200);
+assert.equal((await db.prepare('SELECT COUNT(*) n FROM push_subscriptions WHERE id=?').bind(oldDevice.id).first()).n,1,'an unrelated account cannot revoke another device');
+assert.equal((await post('/api/privacy',{action:'revoke-device',id:oldDevice.id},cookie)).status,200);
+assert.equal((await db.prepare('SELECT COUNT(*) n FROM push_subscriptions WHERE id=?').bind(oldDevice.id).first()).n,0);
+assert.equal((await db.prepare('SELECT COUNT(*) n FROM push_subscriptions WHERE id=?').bind(replacement.id).first()).n,1);
+assert.equal((await post('/api/privacy',{action:'revoke-device',id:replacement.id},cookie)).status,200);
+
 // Logout with the Expo token removes the device, as for web endpoints.
 assert.equal((await post('/api/push',{action:'subscribe-native',token:expoToken},cookie)).status,200);
 assert.equal((await post('/api/auth',{action:'logout',endpoint:expoToken},cookie)).status,200);

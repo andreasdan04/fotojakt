@@ -1,3 +1,7 @@
+# Oppdatert 10. oktober 2026
+
+Ny bildelagringskontrakt: [photo-storage-2026-10-10.md](photo-storage-2026-10-10.md). 90 dager eller frivillig langtidslagring erstatter eldre perioder i notatet. Expo-UI må bruke denne kontrakten; backend støtter bearer-token.
+
 # Foto Jakt - endringer for Expo
 
 ## Fjern popup for nytt jaktord – 8. oktober 2026

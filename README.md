@@ -33,6 +33,9 @@ Hjemskjerm/varsler: registrering krever appmodus; installasjonsinstruksjoner for
 ## Lynjakt, bonusoppdrag og titler
 Serveren lagrer én lynjakt per norsk kalenderuke i game_hunts, inntil fem uker fremover når et åpent album dekker datoen. Tidspunkt genereres én gang (kl. 10–20.59 norsk tid) og er skjult fra deltaker-API til 30 minutters forvarsel. Første jakt: 6. oktober 2026 kl. 17.00 Europe/Oslo. Eksisterende Railway-dispatcher sender forvarsel og start, også uten nettlesere. Lynjakten varer 20 minutter med felles start; bonuspoeng er 3 til vinneren og 1 til øvrige gyldige innleveringer. Den bryter ikke vanlige streaks.
 
-Omtrent hver fjerde fremtidige dagsjakt får et frivillig bonuskrav. Dispatcher oppdager lagrede bilder og vurderer opptil to per kjøring. Bildelevering kaller aldri AI. Strukturerte AI-svar med minst 90 % sikkerhet kan godkjenne/avslå bonus; usikkerhet eller feil havner i Admin → Bonus. Godkjenning gir 2 poeng én gang til gyldige bilder. Sletting/nullstilling fjerner vurderingen sammen med bildet.
+Fra v56 får nye dagsjakter ikke bonuskrav. Historisk bonus beholdes, og lynjakt fortsetter som før.
 
 Titler og hemmelige achievements lagres per konto med serverkontrollert opplåsing og bekreftelse av popuper. Bare opplåste titler kan velges. Låste hemmelige krav sendes ikke til klienten. Awards beholdes når bilder senere slettes; bonuspoeng beregnes alltid fra gjeldende gyldige bilder. Nye integrasjonstester: node --test tests/game.test.mjs.
+
+## Feildiagnostikk
+API-svar har en tilfeldig `X-Fotojakt-Request-Id`; ved serverfeil finnes den også i JSON-svaret. Eksisterende Sites-logger får strukturerte, avgrensede feilhendelser med versjon, sikker rutemal, operasjon og databasefase. Meldinger, SQL, innloggingsdata, personopplysninger og bilder tas ikke med. Se [diagnostikk og lokale tester](docs/diagnostics.md).

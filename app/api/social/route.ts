@@ -1,12 +1,22 @@
 import {queueInvitation} from '@/lib/invitation-push';
 import {all,one,run,db,member,admin,origin,wrap,json,fail,str} from '@/lib/server';
 import {limit} from '@/lib/auth';
-import {username} from '@/lib/groups';
+import {username,audienceSql} from '@/lib/groups';
 export const dynamic='force-dynamic';
 export const GET=wrap(async(req:Request)=>{
  const m=await member(),q=new URL(req.url).searchParams.get('q')?.trim()||'';
- if(q){await limit(req,'search:'+m.id,120);if(q.length<2)return json({users:[]});return json({users:await all("SELECT id,name,username,(SELECT updated FROM avatars WHERE user=members.id) avatarVersion FROM members WHERE status='approved' AND id!=? AND (instr(lower(COALESCE(username,'')),lower(?))>0 OR instr(lower(name),lower(?))>0) ORDER BY username LIMIT 30",m.id,q.slice(0,40),q.slice(0,40))});}
- const friends=await all("SELECT f.*,m.id,m.name,m.username,(SELECT updated FROM avatars WHERE user=m.id) avatarVersion FROM friendships f JOIN members m ON m.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE (f.a=? OR f.b=?) AND m.status='approved'",m.id,m.id,m.id);
+ if(q){
+  await limit(req,'search:'+m.id,120);if(q.length<2)return json({users:[]});
+  const peers=audienceSql(m.id,'members.id'),needle=q.slice(0,40);
+  return json({users:await all(`SELECT id,CASE WHEN ${peers} THEN name ELSE username END name,username,
+   CASE WHEN ${peers} THEN (SELECT updated FROM avatars WHERE user=members.id) END avatarVersion
+   FROM members WHERE status='approved' AND id!=?
+   AND (instr(lower(COALESCE(username,'')),lower(?))>0 OR (${peers} AND instr(lower(name),lower(?))>0)) ORDER BY username LIMIT 30`,m.id,needle,needle)});
+ }
+ const peers=audienceSql(m.id,'m.id');
+ const friends=await all(`SELECT f.*,m.id,CASE WHEN ${peers} THEN m.name ELSE COALESCE(m.username,'Deltaker') END name,m.username,
+  CASE WHEN ${peers} THEN (SELECT updated FROM avatars WHERE user=m.id) END avatarVersion
+  FROM friendships f JOIN members m ON m.id=CASE WHEN f.a=? THEN f.b ELSE f.a END WHERE (f.a=? OR f.b=?) AND m.status='approved'`,m.id,m.id,m.id);
  const groups=await all('SELECT g.*,gm.role,gm.chat_notifications chatNotifications FROM groups g JOIN group_members gm ON gm.group_id=g.id WHERE gm.user=? ORDER BY g.created',m.id);
  for(const g of groups){g.members=await all("SELECT m.id,m.name,m.username,gm.role,(SELECT updated FROM avatars WHERE user=m.id) avatarVersion FROM group_members gm JOIN members m ON m.id=gm.user WHERE gm.group_id=? AND m.status='approved' ORDER BY m.name",g.id);g.canManage=g.owner===m.id||g.role==='admin';g.linkToken=g.canManage?(await one("SELECT l.token FROM group_links l JOIN groups g ON g.id=l.group_id JOIN group_members issuer ON issuer.group_id=g.id AND issuer.user=l.creator JOIN members author ON author.id=l.creator WHERE l.group_id=? AND author.status='approved' AND (g.owner=l.creator OR issuer.role='admin')",g.id))?.token||null:null;g.invites=g.canManage?await all('SELECT i.user,m.name,m.username FROM group_invites i JOIN members m ON m.id=i.user WHERE i.group_id=?',g.id):[];}
  const invitations=await all("SELECT g.id,g.name,m.name inviter FROM group_invites i JOIN groups g ON g.id=i.group_id JOIN group_members issuer ON issuer.group_id=g.id AND issuer.user=i.inviter AND (g.owner=i.inviter OR issuer.role='admin') JOIN members m ON m.id=i.inviter WHERE i.user=? AND m.status='approved'",m.id);

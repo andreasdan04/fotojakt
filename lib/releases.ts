@@ -1,6 +1,24 @@
 // One player-facing version per Oslo calendar day. Add same-day work to its summary.
 // Keep the player-facing version number stable during each Oslo calendar day.
 export const releases=[
+ {version:57,date:'2026-11-29',summary:'Bildevegg, enklere venner og chat, og mindre venting.',changes:[
+  {type:'Nyhet' as const,text:'Velg privat eller offentlig deling. Venner og grupper har egne visninger. Med et nytt, aktivt valg av offentlig profil blir både tidligere og nye jaktbilder synlige etter at jakten er avsluttet. Privat er standard. Offentlig feed kan vise jakttid, kommentarer og reaksjoner etter et eget bekreftet valg.'},
+  {type:'Nyhet' as const,text:'Under Personvern kan du velge å beholde nye meldinger og vedlegg du selv sender i venne- og gruppechat lenger enn 90 dager. Bildelagring har fortsatt et eget valg.'},
+  {type:'Endring' as const,text:'Vennelista samler søk, forespørsler og snarveier til melding. Chatoversikten starter raskere og oppdaterer ikke i skjulte faner.'},
+  {type:'Nyhet' as const,text:'Juletemaet har fått lett snø i toppen.'},
+  {type:'Endring' as const,text:'Jaktoversikten gjør færre databaseoppslag. Staff-innlogging viser bare et kodefelt når ekstra kode faktisk er aktivert.'}
+ ]},
+ {version:56,date:'2026-11-28',summary:'Jule- og nyttårstema, enklere poeng og mindre bakgrunnsarbeid.',changes:[
+  {type:'Endring' as const,text:'Frivillige bonusoppdrag og nye bonuspoeng er fjernet. Tidligere godkjente tilleggspoeng beholdes for jakter som var avsluttet før v56. Lynjakt blir: 3 poeng til vinneren, 1 til andre gyldige bilder.'},
+  {type:'Nyhet' as const,text:'Julejakten bruker hverdagsmotiver du finner hjemme eller på jobb, med litt jul innimellom.'},
+  {type:'Nyhet' as const,text:'Juletema 28. november–27. desember og nyttårstema 28. desember–2. januar, etter norsk tid.'},
+  {type:'Endring' as const,text:'Appen gjør færre automatiske oppslag og unngår å oppdatere jaktklokken når fanen er skjult. Poengtavlen gjenbruker sorteringen per jakt.'}
+ ]},
+ {version:55,date:'2026-10-10',summary:'Nye personvernvalg for jaktbilder, enkel sletting og tydeligere personverninformasjon.',changes:[
+  {type:'Endring' as const,text:'Velg frivillig langtidslagring eller automatisk sletting av jaktbilder etter 90 dager. Du kan endre valget og slette enkeltbilder eller alle bildene dine under Profil → Innstillinger → Personvern. Poeng og konkurranseresultater beholdes ved bildesletting. Eksisterende brukere får informasjon én gang; nei begrenser ingen funksjoner.'},
+  {type:'Endring' as const,text:'Generell kontroll av jaktinnleveringer krever et loggført formål. Tilgangen gjelder én jakt og teaminnlogging i 10 minutter og kan avsluttes tidligere. Bonus-, rapport- og klagesaker beholdes i sakspanelet.'},
+  {type:'Bugfiks' as const,text:'Feil informasjon om AI i felleschatten er rettet. AI brukes bare til jaktord, uten vedlagte brukerprofiler, bilder eller chat. Personvernsiden forklarer nå OpenAIs Sites-avtale, global drift og hva som fortsatt er uavklart om sikkerhetskopier. Chatten er fortsatt ikke ende-til-ende-kryptert.'}
+ ]},
  {version:54,date:'2026-10-09',summary:'Privat teamchat, tydelig jaktrekkefølge og ekstra levering ved behov.',changes:[
   {type:'Nyhet' as const,text:'Eier kan velge en deltaker under Alle innleveringer og åpne den valgte jakten for ny levering i 10 minutter, også etter jaktens slutt. Forrige bilde beholdes til ny levering lykkes. Tiden kan korrigeres med begrunnelse på samme side.'},
   {type:'Bugfiks' as const,text:'Ettermiddagsjakten står alltid over formiddagsjakten når de overlapper, også når et kort er fullført eller låst. Jaktkortene vises rett under hverandre for å unngå at man tar et nytt bilde til feil jakt.'},

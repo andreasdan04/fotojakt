@@ -1,7 +1,7 @@
 {
   "name": "Foto Jakt – Venner og grupper",
   "short_name": "Foto Jakt",
-  "start_url": "/?source=app",
+  "start_url": "/app",
   "display": "standalone",
   "background_color": "#f7f8fa",
   "theme_color": "#19324e",

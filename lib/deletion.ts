@@ -1,13 +1,20 @@
+import {photoJournalKey} from './photo-access';
 import {all,one,fail,db,bucket,str} from './server';
 import {chatCleanupStatements} from './chat-media';
 // Queue blob cleanup in the same transaction as removing its private metadata.
 // The scheduler retries R2 failures; removed photos become inaccessible immediately.
-export async function cleanDeletedPhotos(){const queued=await all("SELECT key,value FROM settings WHERE key GLOB 'deleted-photo:*' LIMIT 100");for(const row of queued){try{await bucket().delete(row.value);await db().prepare('DELETE FROM settings WHERE key=?').bind(row.key).run()}catch{await db().prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('privacy-file-cleanup-failed',String(Date.now())).run();console.error('Photo cleanup will retry')}}}
+export async function cleanDeletedPhotos(){const queued=await all("SELECT key,value FROM settings WHERE key GLOB 'deleted-photo:*' LIMIT 100");for(const row of queued){try{if(!row.value){await db().prepare('DELETE FROM settings WHERE key=?').bind(row.key).run();continue;}await bucket().put(await photoJournalKey(row.value),JSON.stringify({key:row.value,deletedAt:Date.now()}),{httpMetadata:{contentType:'application/json'}});await bucket().delete(row.value);await db().prepare('DELETE FROM settings WHERE key=?').bind(row.key).run()}catch{await db().prepare('INSERT INTO settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind('privacy-file-cleanup-failed',String(Date.now())).run();console.error('Photo cleanup will retry')}}}
+const wallPhotoRows=(photos:string)=>`(
+ ((key GLOB 'wall-comment:*' OR key GLOB 'wall-reaction:*') AND json_extract(value,'$.photo') IN (${photos}))
+ OR (key GLOB 'wall-report:*' AND json_extract(value,'$.photo') IN (${photos}))
+)`;
 export function contentDeletionStatements(kind:'photo'|'own-photo'|'challenge'|'season'|'reset',value:any,condition='1=1',preserveCaptures=false){
  const id=str(value,100),d=db(),statements:any[]=[];
  const challenges=kind==='season'?'SELECT id FROM challenges WHERE season=?':'SELECT id FROM challenges WHERE id=?';
  const photos=(kind==='photo'||kind==='own-photo')?`SELECT id FROM submissions WHERE id=? AND (${condition})`:`SELECT id FROM submissions WHERE challenge IN (${challenges})`;
  statements.push(d.prepare(`INSERT OR IGNORE INTO settings(key,value) SELECT 'deleted-photo:'||id,key FROM submissions WHERE id IN (${photos})`).bind(id));
+ statements.push(d.prepare(`DELETE FROM settings WHERE key IN(SELECT 'wall-post:'||id FROM submissions WHERE id IN (${photos})) OR key IN(SELECT 'wall-moderated:'||id FROM submissions WHERE id IN (${photos}))`).bind(id,id));
+ statements.push(d.prepare(`DELETE FROM settings WHERE ${wallPhotoRows(photos)}`).bind(id,id));
  statements.push(d.prepare(`DELETE FROM favorite_votes WHERE candidate IN (SELECT token FROM favorite_candidates WHERE submission IN (${photos}))`).bind(id));
  statements.push(d.prepare(`DELETE FROM favorite_candidates WHERE submission IN (${photos})`).bind(id));
  if(kind==='season')statements.push(d.prepare('DELETE FROM favorite_polls WHERE season=?').bind(id));
@@ -47,8 +54,14 @@ export async function deleteMember(value:any,actor:string){
  if(!m)fail('Medlemmet er allerede slettet.',404);
  if(m.admin||id===actor)fail('Administratorkontoen kan ikke slettes.',403);
  const d=db(),q:any[]=[],photos='SELECT id FROM submissions WHERE user=?',anonymous='deleted:'+crypto.randomUUID();
+ q.push(d.prepare(`UPDATE photo_admin_reports SET status='resolved',resolved_at=? WHERE status='open' AND id IN(SELECT substr(r.key,length('wall-report:')+1) FROM settings r JOIN settings c ON c.key='wall-comment:'||json_extract(r.value,'$.photo')||':'||json_extract(r.value,'$.comment') WHERE r.key GLOB 'wall-report:*' AND json_extract(c.value,'$.user')=?)`).bind(Date.now(),id));
+ q.push(d.prepare(`DELETE FROM settings WHERE ${wallPhotoRows(photos)} OR ((key GLOB 'wall-comment:*' OR key GLOB 'wall-reaction:*') AND json_extract(value,'$.user')=?) OR (key GLOB 'wall-report:*' AND json_extract(value,'$.reporter')=?)`).bind(id,id,id,id));
  q.push(d.prepare('DELETE FROM review_push WHERE submission IN(SELECT id FROM submissions WHERE user=?) OR subscription IN(SELECT id FROM push_subscriptions WHERE user=?)').bind(id,id));
+ q.push(d.prepare('DELETE FROM settings WHERE key IN (?,?,?)').bind('photo-retention:'+id,'photo-erase-all:'+id,'chat-retention:'+id));
+ q.push(d.prepare("DELETE FROM settings WHERE substr(key,1,length(?))=?").bind('photo-consent:'+id+':','photo-consent:'+id+':'));
+ q.push(d.prepare("DELETE FROM settings WHERE key=? OR (key GLOB 'wall-hide:*' AND (substr(key,1,length(?))=? OR value=?)) OR key IN(SELECT 'wall-post:'||id FROM submissions WHERE user=?) OR key IN(SELECT 'wall-moderated:'||id FROM submissions WHERE user=?)").bind('wall-choice:'+id,'wall-hide:'+id+':','wall-hide:'+id+':',id,id,id));
  q.push(d.prepare('DELETE FROM staff_roles WHERE user=?').bind(id));
+ q.push(d.prepare("DELETE FROM settings WHERE substr(key,1,length(?))=?").bind('hunt-inspection:'+id+':','hunt-inspection:'+id+':'));
  q.push(d.prepare('UPDATE staff_acceptances SET revoked=COALESCE(revoked,?) WHERE user=?').bind(Date.now(),id));
  q.push(d.prepare('DELETE FROM review_appeals WHERE user=? OR decision IN(SELECT id FROM review_decisions WHERE submission IN(SELECT id FROM submissions WHERE user=?))').bind(id,id));
  q.push(d.prepare('DELETE FROM review_decisions WHERE submission IN(SELECT id FROM submissions WHERE user=?)').bind(id));
@@ -107,9 +120,40 @@ export async function deleteMember(value:any,actor:string){
  await d.batch(q);await cleanDeletedPhotos();
 }
 
-export async function deleteOwnPhoto(value:any,user:string){
- const id=str(value,100),photo=await one('SELECT challenge FROM submissions WHERE id=? AND user=?',id,user);
+export async function deleteOwnPhoto(value:any,user:string,retake=false){
+ const id=str(value,100),photo=await one("SELECT challenge,key FROM submissions WHERE id=? AND user=?",id,user);
  if(!photo)fail('Bildet finnes ikke eller tilhører en annen deltaker.',404);
- await db().batch(contentDeletionStatements('own-photo',id));await cleanDeletedPhotos();
+ if(retake){const c=await one('SELECT end FROM challenges WHERE id=?',photo.challenge);if(!c||c.end<=Date.now())fail('Fristen for nytt bilde er utløpt.',409);await db().batch(contentDeletionStatements('own-photo',id));}else{if(!photo.key)fail('Bildet er allerede slettet.',404);await erasePhotoMedia(id);}await cleanDeletedPhotos();
  return {ok:true,resetUser:user,resetChallenge:photo.challenge};
+}
+
+// Retain the minimal competition ledger; erase media, captions and social content.
+export async function erasePhotoMedia(value:string,condition='1=1'){
+ const id=str(value,100),d=db(),q:any[]=[],photos=`SELECT id FROM submissions WHERE id=? AND key!='' AND (${condition})`;
+ q.push(d.prepare(`INSERT OR IGNORE INTO settings(key,value) SELECT 'deleted-photo:'||id,key FROM submissions WHERE id IN (${photos})`).bind(id));
+ q.push(d.prepare(`DELETE FROM settings WHERE key IN(SELECT 'wall-post:'||id FROM submissions WHERE id IN (${photos})) OR key IN(SELECT 'wall-moderated:'||id FROM submissions WHERE id IN (${photos}))`).bind(id,id));
+ q.push(d.prepare(`UPDATE photo_admin_reports SET status='resolved',resolved_at=? WHERE status='open' AND id IN(SELECT substr(key,length('wall-report:')+1) FROM settings WHERE key GLOB 'wall-report:*' AND json_extract(value,'$.photo') IN (${photos}))`).bind(Date.now(),id));
+ q.push(d.prepare(`DELETE FROM settings WHERE ${wallPhotoRows(photos)}`).bind(id,id));
+ for(const table of ['comments','reactions','social_push','review_push'])q.push(d.prepare(`DELETE FROM ${table} WHERE submission IN (${photos})`).bind(id));
+ q.push(d.prepare(`DELETE FROM bonus_reviews WHERE status NOT IN ('approved','rejected') AND submission IN (${photos})`).bind(id));
+ q.push(d.prepare(`DELETE FROM settings WHERE key IN(SELECT 'bonus-opt:'||id FROM submissions WHERE id IN (${photos}))`).bind(id));
+ q.push(d.prepare(`UPDATE chat_messages SET shared_photo=NULL WHERE shared_photo IN (${photos})`).bind(id));
+ q.push(d.prepare(`UPDATE submissions SET key='',caption='' WHERE id IN (${photos})`).bind(id));
+ await d.batch(q);
+}
+
+// Reapply media erasure after a D1 restore. The R2 journal is deliberately outside
+// D1; operators must preserve it when restoring the object store as well.
+export async function replayPhotoErasures(){
+ const cursor=(await one("SELECT value FROM settings WHERE key='photo-erasure-replay-cursor'"))?.value;
+ const page=await bucket().list({prefix:'privacy-erased/',limit:50,...(cursor?{cursor}:{})});
+ for(const object of page.objects){
+  const entry=await bucket().get(object.key);if(!entry)continue;
+  const record:any=await entry.json();if(typeof record.key!=='string'||!record.key)throw Error('Invalid erasure journal');
+  const rows=await all('SELECT id FROM submissions WHERE key=?',record.key);
+  for(const row of rows)await erasePhotoMedia(row.id);
+  await bucket().delete(record.key);
+ }
+ if(page.truncated)await db().prepare("INSERT INTO settings(key,value) VALUES('photo-erasure-replay-cursor',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(page.cursor).run();
+ else await db().prepare("DELETE FROM settings WHERE key='photo-erasure-replay-cursor'").run();
 }

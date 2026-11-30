@@ -25,16 +25,13 @@ try{
  await db.prepare("INSERT INTO seasons(id,name,start) VALUES('s','Synthetic Album',1)").run();for(const [id,start,end] of [['ended',now-100000,now-1000],['active',now-1000,now+3600000]]){await db.prepare('INSERT INTO challenges(id,season,title,details,start,end,duration,created,daily) VALUES(?,?,?,?,?,?,?,?,1)').bind(id,'s','Synthetic','Synthetic details',start,end,end-start,1).run();await db.prepare('INSERT INTO game_hunts(challenge,bonus) VALUES(?,?)').bind(id,'Something blue').run()}
  for(const [id,challenge,valid,opt] of [['old','ended',1,true],['new','ended',1,true],['no-choice','ended',1,false],['invalid','ended',0,true],['locked','active',1,true]]){const user=id==='old'||id==='locked'?'player':'submitter-'+id;if(user!=='player')await db.prepare("INSERT INTO members(id,name,email,status,joined,approved,admin) VALUES(?,?,?,'approved',1,1,0)").bind(user,user,'').run();await db.prepare('INSERT INTO submissions(id,challenge,user,key,submitted,elapsed,valid) VALUES(?,?,?,?,?,?,?)').bind(id,challenge,user,'photos/'+id,now-2000,1000,valid).run();if(opt)await db.prepare('INSERT INTO settings(key,value) VALUES(?,?)').bind('bonus-opt:'+id,'{}').run()}
  await db.prepare("INSERT INTO bonus_reviews(submission,status) VALUES('old','pending')").run();
- const huntResponse=await req('owner','/api/hunt?season=s');assert.equal(huntResponse.status,200,await huntResponse.clone().text());const hunt=await huntResponse.json();assert.equal(hunt.game.aiEnabled,false);assert.equal(hunt.game.bonusReviewMode,'manual');assert.deepEqual(hunt.bonusQueue.map(x=>x.submission).sort(),['new','old']);
- for(const id of ['new','old','locked'])assert.equal((await db.prepare('SELECT status FROM bonus_reviews WHERE submission=?').bind(id).first()).status,'manual');for(const id of ['no-choice','invalid'])assert.equal(await db.prepare('SELECT status FROM bonus_reviews WHERE submission=?').bind(id).first(),null);
- assert.equal((await req('owner','/api/photo/locked?review=bonus')).status,403);
- assert.equal((await req('owner','/api/hunt',{action:'review-bonus',id:'locked',status:'approved',reason:'Synthetic'})).status,403);
- assert.equal((await req('player','/api/hunt',{action:'review-bonus',id:'new',status:'approved',reason:'Synthetic'})).status,403);
- assert.equal((await req('staff','/api/hunt',{action:'review-bonus',id:'new',status:'rejected',reason:' '})).status,400);
- assert.equal((await req('staff','/api/hunt',{action:'review-bonus',id:'new',status:'approved',reason:'Bonuskravet er oppfylt.'})).status,200);
- assert.equal((await db.prepare("SELECT status FROM bonus_reviews WHERE submission='new'").first()).status,'approved');assert.equal((await db.prepare("SELECT elapsed FROM submissions WHERE id='new'").first()).elapsed,1000);
- assert.equal((await req('owner','/api/hunt',{action:'review-bonus',id:'new',status:'rejected',reason:'Stale decision'})).status,409);
+ const huntResponse=await req('owner','/api/hunt?season=s');assert.equal(huntResponse.status,200,await huntResponse.clone().text());const hunt=await huntResponse.json();assert.equal(hunt.game.aiEnabled,false);assert.equal(hunt.bonusQueue,undefined);assert(!hunt.challenges.some(c=>c.bonus));
+ assert.equal((await db.prepare("SELECT status FROM bonus_reviews WHERE submission='old'").first()).status,'pending','legacy rows are not reprocessed');
+ for(const id of ['new','locked','no-choice','invalid'])assert.equal(await db.prepare('SELECT status FROM bonus_reviews WHERE submission=?').bind(id).first(),null);
+ assert.equal((await req('owner','/api/photo/locked?review=bonus')).status,410);
+ for(const actor of ['owner','player','staff'])assert.equal((await req(actor,'/api/hunt',{action:'review-bonus',id:'new',status:'approved',reason:'Synthetic'})).status,410);
+ assert.equal((await db.prepare("SELECT elapsed FROM submissions WHERE id='new'").first()).elapsed,1000);
  assert.equal((await req('player','/api/privacy',{action:'bonus-withdraw',id:'old'})).status,200);assert.equal(await db.prepare("SELECT submission FROM bonus_reviews WHERE submission='old'").first(),null);
  assert.equal(outbound,0,'bonus and chat send nothing externally even with AI flag enabled');
- console.log('PASS: owner word-bank editing, stale-write protection, immediate local flagging, whole-word matching, private reports, manual bonus migration/selection, signed admin review, required reasons, fairness gate, withdrawal and zero external transfers even when AI flags are true.');
+ console.log('PASS: owner word-bank editing, stale-write protection, immediate local flagging, whole-word matching, private reports, retired bonus endpoints and historical withdrawal and zero external transfers even when AI flags are true.');
 }finally{await mf.dispose()}

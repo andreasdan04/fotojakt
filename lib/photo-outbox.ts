@@ -1,5 +1,5 @@
 import {anchorClock,clockNow,type HuntClock} from './hunt-clock';
-export type SavedPhoto={id:string;user:string;challenge:string;title:string;token:string;photo:Blob;taken:number;elapsed:number;ready:boolean;revision?:number;windowId?:string;error?:string;blocked?:boolean;bonusOptIn?:boolean};
+export type SavedPhoto={id:string;user:string;challenge:string;title:string;token:string;photo:Blob;taken:number;elapsed:number;ready:boolean;revision?:number;windowId?:string;error?:string;blocked?:boolean};
 export type CameraLease={id:string;token:string;now:number;started:number;end:number;localNow:number;clock?:HuntClock;revision?:number;windowId?:string};
 const DB_NAME='foto-jakt-outbox';
 async function database():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const request=indexedDB.open(DB_NAME,1);request.onupgradeneeded=()=>{request.result.createObjectStore('photos',{keyPath:'id'});request.result.createObjectStore('leases',{keyPath:'id'})};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(Error('Kunne ikke lagre på enheten. Kontroller at nettleseren har ledig lagringsplass.'))})}
@@ -40,14 +40,18 @@ async function upload(photo:SavedPhoto){
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
  try{
   // Do not upload a different user's private local queue after an account switch.
-  const auth=await fetch('/api/hunt',{signal:controller.signal,cache:'no-store'});if(!auth.ok)return false;const user:{user?:{id?:string};challenges?:{id:string;revision?:number}[]}=await auth.json();if(user.user?.id!==photo.user)return false;
-  const currentHunt=user.challenges?.find(c=>c.id===photo.challenge);if(currentHunt&&(currentHunt.revision||0)!==(photo.revision||0)){await deletePhoto(photo.id);await deleteLease(photo.id);window.dispatchEvent(new Event('hunt-word-changed'));return false;}
-  const form=new FormData();form.set('challenge',photo.challenge);form.set('token',photo.token);form.set('taken',String(photo.taken));form.set('bonus_opt_in',photo.bonusOptIn===true?'true':'false');form.set('photo',photo.photo,'capture.jpg');
+  const auth=await fetch('/api/hunt/upload-check?challenge='+encodeURIComponent(photo.challenge),{signal:controller.signal,cache:'no-store'});if(!auth.ok)return false;const user:{user?:{id?:string};challenges?:{id:string;revision?:number}[]}=await auth.json();if(user.user?.id!==photo.user)return false;
+  const currentHunt=user.challenges?.find(c=>c.id===photo.challenge);if(currentHunt&&(currentHunt.revision||0)!==(photo.revision||0)){const current=await getPhoto(photo.id);if(current?.token===photo.token){await deletePhoto(photo.id);await deleteLease(photo.id);window.dispatchEvent(new Event('hunt-word-changed'));}return false;}
+  const form=new FormData();form.set('challenge',photo.challenge);form.set('token',photo.token);form.set('taken',String(photo.taken));form.set('photo',photo.photo,'capture.jpg');
   const response=await fetch('/api/hunt',{method:'POST',body:form,signal:controller.signal});
   const result:{ok?:boolean;elapsed?:number;error?:string}=await response.json();
   if(!response.ok){if(response.status===401)return false;const blocked=response.status>=400&&response.status<500&&response.status!==429;const current=await getPhoto(photo.id);if(current?.token===photo.token)await savePhoto({...current,blocked,error:blocked?(result.error||'Bildet kunne ikke leveres.'):connectionMessage});return false}
   if(result.ok!==true||!Number.isSafeInteger(result.elapsed)||result.elapsed!<0)throw Error('Leveringen er ikke bekreftet.');
-  const current=await getPhoto(photo.id);if(current?.token===photo.token)await deletePhoto(photo.id);return true;
+  window.dispatchEvent(new CustomEvent('photo-delivered',{detail:{user:photo.user,challenge:photo.challenge,revision:photo.revision||0,token:photo.token,elapsed:result.elapsed}}));
+  // Server acceptance is authoritative even if local cleanup fails. Leaving a
+  // queued copy is safe: the lease token makes any retry idempotent.
+  try{const current=await getPhoto(photo.id);if(current?.token===photo.token)await deletePhoto(photo.id)}catch{}
+  return true;
  }catch{const current=await getPhoto(photo.id);if(current?.token===photo.token)await savePhoto({...current,error:connectionMessage});return false}
  finally{clearTimeout(timeout);notifyOutbox()}
 }

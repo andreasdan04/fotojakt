@@ -1,2 +1,4 @@
 import Hunt from '../hunt';
-export default function Page(){return <Hunt adminPage/>}
+import {staffTotpEnabled} from '@/lib/staff-login-config';
+export const dynamic='force-dynamic';
+export default function Page(){return <Hunt adminPage staffCodeRequired={staffTotpEnabled()}/>}

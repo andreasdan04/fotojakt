@@ -24,7 +24,7 @@ await db.prepare("INSERT INTO comments(id,submission,user,body,created) VALUES('
 await db.prepare("INSERT INTO reactions(id,submission,user,emoji) VALUES('reaction','photo-admin','early','👍')").run();
 assert.equal((await req('early',{action:'delete-own-photo',id:'photo-admin'})).status,404,'cannot delete another person photo');
 assert.equal((await req('pending',{action:'delete-own-photo',id:'photo-admin'})).status,403);
-const result=await req('admin',{action:'delete-own-photo',id:'photo-admin'});assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.data.resetUser,'admin');
+const result=await req('admin',{action:'delete-own-photo',id:'photo-admin',retake:true});assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.data.resetUser,'admin');
 for(const table of ['submissions','captures'])assert.equal((await db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE user='admin'`).first()).n,0,table+' removed');
 assert.equal((await db.prepare("SELECT started FROM starts WHERE user='admin'").first()).started,now-60000,'original start preserved');
 assert.equal((await db.prepare("SELECT COUNT(*) n FROM submissions WHERE user='early'").first()).n,1,'other result preserved');
