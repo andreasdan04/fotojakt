@@ -1,4 +1,5 @@
 import Brand from './brand';
+import FacebookLink from './facebook-link';
 import LandingInstall from './landing-install';
 import {landingPhotos} from './landing-gallery';
 import {ChristmasTrim} from './seasonal-theme';
@@ -51,6 +52,10 @@ export default function LandingHome(){
    <ol><li><span>01</span><div><h3>Åpne dagens jakt</h3><p>Start når du er klar. Da vises ordet, og din tid begynner.</p></div></li><li><span>02</span><div><h3>Finn motivet</h3><p>Ta et nytt bilde som viser ordet. Se deg rundt hjemme, på jobb eller i nærmiljøet.</p></div></li><li><span>03</span><div><h3>Lever og sammenlign</h3><p>Se hvordan vennene dine tolket ordet, og følg poengtavla.</p></div></li></ol>
   </section>
   {landingPhotos.length>1&&<section className="fj-landing-photo-row" aria-label="Bilder fra Andreas">{landingPhotos.slice(1).map(photo=><figure key={photo.src}><img src={photo.src} alt={photo.alt} loading="lazy" width={480} height={360} style={{objectPosition:photo.position}}/><figcaption>{photo.caption}</figcaption></figure>)}</section>}
+  <section className="fj-landing-how" aria-labelledby="facebook-title">
+   <div><p className="fj-landing-kicker">Følg oss</p><h2 id="facebook-title">Foto Jakt på Facebook</h2></div>
+   <div><p>Få med deg nyheter fra Foto Jakt og når nye fotojakter starter.</p><div className="fj-landing-actions"><FacebookLink className="fj-landing-button fj-landing-secondary"/></div></div>
+  </section>
   <section className="fj-landing-install holiday-trim-host" id="hjemskjerm" aria-labelledby="install-title">
    <ChristmasTrim/>
    <div><p className="fj-landing-kicker">Rett inn i appen</p><h2 id="install-title">Foto Jakt på hjemskjermen</h2><p>Bruk appikonet til å åpne spillet direkte, uten å gå via forsiden.</p><div className="fj-landing-actions"><a className="fj-landing-button fj-landing-primary" href="/app">Gå til appen</a><LandingInstall/></div></div>
