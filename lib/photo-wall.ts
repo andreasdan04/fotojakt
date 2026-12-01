@@ -53,7 +53,7 @@ export async function setWallPreferences(user:string,mode:unknown,version:unknow
 const hasPublicProfile=`json_extract(w.value,'$.mode')='public' AND json_extract(w.value,'$.version') IN ('${WALL_VERSION}','${WALL_INTERACTION_VERSION}') AND json_type(w.value,'$.confirmed')='true' AND length(json_extract(w.value,'$.profile'))=36 AND m.status='approved' AND m.username IS NOT NULL AND length(m.username) BETWEEN 3 AND 30 AND m.username NOT GLOB '*[^a-z0-9_.]*'`;
 const accountsFrom=" FROM settings w JOIN members m ON m.id=substr(w.key,13)";
 const publicFrom=" FROM submissions s JOIN members m ON m.id=s.user JOIN settings w ON w.key='wall-choice:'||s.user JOIN challenges c ON c.id=s.challenge";
-const retained=(now:number)=>`s.key!='' AND NOT EXISTS(SELECT 1 FROM submissions WHERE id=s.id AND (${expiredPhotoCondition(now)}))`;
+const retained=(now:number)=>`s.key!='' AND NOT (${expiredPhotoCondition(now,'s')})`;
 const eligibleForWall=(now:number)=>`${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.end<=${now} AND ${retained(now)} AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)`;
 const metadataChecked="EXISTS(SELECT 1 FROM settings WHERE key='metadata-cleaned:'||s.key)";
 const publicWhere=(now:number)=>`${eligibleForWall(now)} AND ${metadataChecked}`;
@@ -100,6 +100,16 @@ const interactionConsent=`json_extract(w.value,'$.version')='${WALL_INTERACTION_
 const publicFacing=({id,username,profile,interactive,title,start,elapsed}:any)=>interactive?
  {id,username,profile,interactive:true,title:String(title??''),day:osloDay.format(start),elapsed:Math.max(0,Number(elapsed)||0)}:
  {id,username,profile,interactive:false};
+
+// For the signed-in app only. Open-hunt images never enter the public list or
+// public media endpoint, even when their author has selected a public profile.
+export async function ownPendingWall(user:string,now=Date.now()){
+ const rows=await all(`SELECT s.id,c.title,c.start,c.end,s.elapsed${publicFrom}
+  WHERE s.user=? AND ${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.start<=? AND c.end>?
+   AND ${retained(now)} AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)
+  ORDER BY c.start DESC,s.id DESC LIMIT 10`,user,now,now);
+ return rows.map(({id,title,start,end,elapsed})=>({id,title,day:osloDay.format(start),end,elapsed}));
+}
 
 export async function publicWall(user:string|null,q:string|null,before:string|null,now=Date.now()){
  if(q!==null&&!safeProfile.test(q))fail('Fant ikke denne profilen.',404);
