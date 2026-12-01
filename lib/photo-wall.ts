@@ -1,7 +1,7 @@
 import {all,bucket,db,fail,one,run} from './server';
 import {expiredPhotoCondition} from './photo-retention';
 import {photoJournalKey,retainedPhotoFile} from './photo-access';
-import {WALL_VERSION,WALL_INTERACTION_VERSION} from './wall-version';
+import {WALL_VERSION,WALL_INTERACTION_VERSION,WALL_EARLY_VERSION} from './wall-version';
 import {chatWords,findChatWords} from './chat-word-filter';
 import {stripImageMetadata} from './image-privacy';
 
@@ -28,7 +28,7 @@ export async function wallPreferences(user:string){
  const publicChosen=stored?.mode==='public'&&stored?.confirmed===true&&safeProfile.test(stored?.profile||'');
  const archive=publicChosen&&[WALL_VERSION,WALL_INTERACTION_VERSION].includes(stored?.version);
  const chosen=(archive&&stored?.version===WALL_INTERACTION_VERSION)||(stored?.mode==='private'&&[WALL_VERSION,WALL_INTERACTION_VERSION].includes(stored?.version));
- return {mode:archive?'public':'private',chosen,version:WALL_INTERACTION_VERSION,profile:archive?stored.profile:null,chosenAt:archive||chosen?stored.chosenAt||null:null} as const;
+ return {mode:archive?'public':'private',chosen,version:WALL_INTERACTION_VERSION,profile:archive?stored.profile:null,chosenAt:archive||chosen?stored.chosenAt||null:null,...(stored.earlyVersion===WALL_EARLY_VERSION&&archive&&chosen?{earlySharing:true}:{})} as const;
 }
 
 export async function setWallPreferences(user:string,mode:unknown,version:unknown,confirmed?:unknown){
@@ -48,15 +48,35 @@ export async function setWallPreferences(user:string,mode:unknown,version:unknow
  return wallPreferences(user);
 }
 
+export async function setEarlyWallSharing(user:string,enabled:unknown,version:unknown){
+ if(typeof enabled!=='boolean'||(enabled&&version!==WALL_EARLY_VERSION))fail('Bekreft gjeldende valg for deling under jakt.');
+ if(enabled){
+  const updated=await run(`UPDATE settings SET value=json_set(value,'$.earlyVersion',?,'$.earlyChosenAt',?) WHERE key=?
+   AND json_extract(value,'$.mode')='public' AND json_extract(value,'$.version')=? AND json_type(value,'$.confirmed')='true'`,
+   WALL_EARLY_VERSION,Date.now(),CHOICE+user,WALL_INTERACTION_VERSION);
+  if(!updated.meta.changes)fail('Velg og bekreft offentlig profil først.',409);
+ }else{
+  await run("UPDATE settings SET value=json_remove(value,'$.earlyVersion','$.earlyChosenAt') WHERE key=?",CHOICE+user);
+ }
+ return wallPreferences(user);
+}
+
 // The same account and picture predicates guard listing, byte access and
 // reporting. A v57.1 profile opted in to per-photo sharing, not a public archive.
 const hasPublicProfile=`json_extract(w.value,'$.mode')='public' AND json_extract(w.value,'$.version') IN ('${WALL_VERSION}','${WALL_INTERACTION_VERSION}') AND json_type(w.value,'$.confirmed')='true' AND length(json_extract(w.value,'$.profile'))=36 AND m.status='approved' AND m.username IS NOT NULL AND length(m.username) BETWEEN 3 AND 30 AND m.username NOT GLOB '*[^a-z0-9_.]*'`;
 const accountsFrom=" FROM settings w JOIN members m ON m.id=substr(w.key,13)";
 const publicFrom=" FROM submissions s JOIN members m ON m.id=s.user JOIN settings w ON w.key='wall-choice:'||s.user JOIN challenges c ON c.id=s.challenge";
 const retained=(now:number)=>`s.key!='' AND NOT (${expiredPhotoCondition(now,'s')})`;
-const eligibleForWall=(now:number)=>`${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.end<=${now} AND ${retained(now)} AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)`;
+const baseEligibility=(now:number)=>`${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.start<=${now} AND ${retained(now)} AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)`;
+const eligibleForWall=(now:number)=>`${baseEligibility(now)} AND c.end<=${now}`;
 const metadataChecked="EXISTS(SELECT 1 FROM settings WHERE key='metadata-cleaned:'||s.key)";
 const publicWhere=(now:number)=>`${eligibleForWall(now)} AND ${metadataChecked}`;
+const mayShareEarly=`json_extract(w.value,'$.version')='${WALL_INTERACTION_VERSION}' AND json_extract(w.value,'$.earlyVersion')='${WALL_EARLY_VERSION}'`;
+// Unlock only the same hunt once a currently approved viewer has submitted.
+const viewerWhere=(now:number,viewer:string|null)=>viewer
+ ?`${baseEligibility(now)} AND ${metadataChecked} AND (c.end<=${now} OR (${mayShareEarly}
+  AND EXISTS(SELECT 1 FROM submissions own JOIN members participant ON participant.id=own.user AND participant.status='approved' WHERE own.challenge=s.challenge AND own.user=?)))`
+ :publicWhere(now);
 const repairBatch=6;
 
 // Older upload versions stripped EXIF but didn't record the check. Repair
@@ -97,12 +117,11 @@ export async function refreshOwnWall(user:string,now=Date.now()){
 const notHidden="NOT EXISTS(SELECT 1 FROM settings hidden WHERE hidden.key='wall-hide:'||?||':'||m.id)";
 const publicProfile="m.username,json_extract(w.value,'$.profile') profile";
 const interactionConsent=`json_extract(w.value,'$.version')='${WALL_INTERACTION_VERSION}'`;
-const publicFacing=({id,username,profile,interactive,title,start,elapsed}:any)=>interactive?
- {id,username,profile,interactive:true,title:String(title??''),day:osloDay.format(start),elapsed:Math.max(0,Number(elapsed)||0)}:
+const publicFacing=({id,username,profile,interactive,active,title,start,elapsed}:any)=>interactive||active?
+ {id,username,profile,interactive:!!interactive,title:String(title??''),day:osloDay.format(start),elapsed:Math.max(0,Number(elapsed)||0),...(active?{active:true}:{})}:
  {id,username,profile,interactive:false};
 
-// For the signed-in app only. Open-hunt images never enter the public list or
-// public media endpoint, even when their author has selected a public profile.
+// Author-only preview is still available when sharing during the hunt is off.
 export async function ownPendingWall(user:string,now=Date.now()){
  const rows=await all(`SELECT s.id,c.title,c.start,c.end,s.elapsed${publicFrom}
   WHERE s.user=? AND ${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.start<=? AND c.end>?
@@ -120,18 +139,18 @@ export async function publicWall(user:string|null,q:string|null,before:string|nu
  // time or internal storage path. Read the cursor row only if still public.
  let after:any=null;
  if(before){
-  after=await one(`SELECT s.id,s.submitted${publicFrom} WHERE s.id=? AND ${publicWhere(now)} AND ${notHidden} ${q?"AND json_extract(w.value,'$.profile')=?":''}`,before,user??'',...(q?[q]:[]));
+  after=await one(`SELECT s.id,s.submitted${publicFrom} WHERE s.id=? AND ${viewerWhere(now,user)} AND ${notHidden} ${q?"AND json_extract(w.value,'$.profile')=?":''}`,before,...(user?[user]:[]),user??'',...(q?[q]:[]));
   if(!after)return {items:[],next:null,account};
  }
- const rows=await all(`SELECT s.id,${publicProfile},${interactionConsent} interactive,
+ const rows=await all(`SELECT s.id,${publicProfile},(${interactionConsent} AND c.end<=${now}) interactive,c.end>${now} active,
   CASE WHEN ${interactionConsent} THEN c.title END title,CASE WHEN ${interactionConsent} THEN c.start END start,
-  CASE WHEN ${interactionConsent} THEN s.elapsed END elapsed${publicFrom} WHERE ${publicWhere(now)} AND ${notHidden}
+  CASE WHEN ${interactionConsent} THEN s.elapsed END elapsed${publicFrom} WHERE ${viewerWhere(now,user)} AND ${notHidden}
   ${q?"AND json_extract(w.value,'$.profile')=?":''} ${after?"AND (s.submitted<? OR (s.submitted=? AND s.id<?))":''}
-  ORDER BY s.submitted DESC,s.id DESC LIMIT ?`,user??'',...(q?[q]:[]),...(after?[after.submitted,after.submitted,after.id]:[]),PAGE+1);
+  ORDER BY s.submitted DESC,s.id DESC LIMIT ?`,...(user?[user]:[]),user??'',...(q?[q]:[]),...(after?[after.submitted,after.submitted,after.id]:[]),PAGE+1);
  return {items:rows.slice(0,PAGE).map(publicFacing),next:rows.length>PAGE?rows[PAGE-1].id:null,account};
 }
 export async function visiblePublicPhoto(id:string,viewer:string|null,now=Date.now()){
- const row=await one(`SELECT s.id,s.user,s.key,${interactionConsent} interactive${publicFrom} WHERE s.id=? AND ${publicWhere(now)} AND ${notHidden}`,wallId(id),viewer??'');
+ const row=await one(`SELECT s.id,s.user,s.key,(${interactionConsent} AND c.end<=${now}) interactive${publicFrom} WHERE s.id=? AND ${viewerWhere(now,viewer)} AND ${notHidden}`,wallId(id),...(viewer?[viewer]:[]),viewer??'');
  if(!row)fail('Bildet er ikke offentlig tilgjengelig.',404);
  return row;
 }
