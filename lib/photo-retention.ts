@@ -43,10 +43,10 @@ export async function setPhotoRetention(user:string,body:any,now=Date.now()){
  if(body.mode==='90-days')try{await purgeUserPhotos(user,now)}catch{console.error('Photo choice saved; scheduled cleanup will retry')}
  return {ok:true,photoRetention:await photoRetention(user,now)};
 }
-export function expiredPhotoCondition(now:number){
+export function expiredPhotoCondition(now:number,row:'submissions'|'s'='submissions'){
  if(!Number.isSafeInteger(now))throw Error('Invalid retention clock');
- const mode="COALESCE((SELECT json_extract(value,'$.mode') FROM settings WHERE key='photo-retention:'||submissions.user),'unanswered')";
- return `key!='' AND (EXISTS(SELECT 1 FROM settings WHERE key='photo-erase-all:'||submissions.user AND submissions.submitted<=CAST(value AS INTEGER)) OR (${mode}='90-days' AND submitted<=${now-90*DAY}) OR (${mode}='unanswered' AND submitted<=${now-180*DAY} AND COALESCE((SELECT json_extract(value,'$.renewedAt') FROM settings WHERE key='photo-retention:'||submissions.user),0)<=${now-180*DAY}))`;
+ const mode=`COALESCE((SELECT json_extract(value,'$.mode') FROM settings WHERE key='photo-retention:'||${row}.user),'unanswered')`;
+ return `${row}.key!='' AND (EXISTS(SELECT 1 FROM settings WHERE key='photo-erase-all:'||${row}.user AND ${row}.submitted<=CAST(value AS INTEGER)) OR (${mode}='90-days' AND ${row}.submitted<=${now-90*DAY}) OR (${mode}='unanswered' AND ${row}.submitted<=${now-180*DAY} AND COALESCE((SELECT json_extract(value,'$.renewedAt') FROM settings WHERE key='photo-retention:'||${row}.user),0)<=${now-180*DAY}))`;
 }
 export async function purgeUserPhotos(user:string,now=Date.now()){
  const condition=expiredPhotoCondition(now),rows=await all(`SELECT id FROM submissions WHERE user=? AND (${condition}) ORDER BY submitted LIMIT 50`,user);
