@@ -133,9 +133,26 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
  const query='/api/photo-wall'+(profile?'?bruker='+encodeURIComponent(profile):'');
  useEffect(()=>{
   const controller=new AbortController();setPage(null);setError('');
-  request<PublicPage>(query,controller.signal).then(j=>{if(!controller.signal.aborted){setPage(j);setSignedIn(j.signedIn)}}).catch(e=>{if(!controller.signal.aborted)setError(e.message)});
+  (async()=>{
+   const initial=await request<PublicPage>(query,controller.signal);
+   if(controller.signal.aborted)return;
+   setPage(initial);setSignedIn(initial.signedIn);
+   if(!app||!initial.signedIn||profile)return;
+   let recovered=0;
+   try{
+    for(let batch=0;batch<4&&!controller.signal.aborted;batch++){
+     const result=await request<{recovered:number;more:boolean}>(undefined,controller.signal,{action:'refresh-archive'});
+     recovered+=result.recovered;
+     if(!result.more)break;
+    }
+   }catch{/* The existing feed remains usable during a repair failure. */}
+   if(recovered&&!controller.signal.aborted){
+    const updated=await request<PublicPage>(query,controller.signal);
+    if(!controller.signal.aborted)setPage(updated);
+   }
+  })().catch(e=>{if(!controller.signal.aborted)setError(e.message)});
   return()=>controller.abort();
- },[query,revision]);
+ },[app,profile,query,revision]);
  async function more(){
   if(!page?.next||busy)return;setBusy(true);setError('');
   try{const next=await request<PublicPage>(query+(profile?'&':'?')+'before='+encodeURIComponent(page.next));setPage(old=>({...next,items:[...old?.items||[],...next.items]}))}
