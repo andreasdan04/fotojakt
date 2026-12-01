@@ -104,6 +104,25 @@ try{
  assert.equal(await one("SELECT value FROM settings WHERE key='wall-post:one'"),null,'legacy per-image marker retired');
  await status(410,api+'?mine=1','outside');await status(410,api,'alice',{action:'publish',id:'dirty'});
  await status(404,media('active'));await status(404,media('dirty'));
+ const inApp=api+'?view=app';
+ const ownPreview=(await payload(inApp,'alice')).ownPending;
+ assert.deepEqual(ownPreview.map(({id})=>id),['active'],'only own valid submission appears while the hunt is active');
+ assert.equal(ownPreview[0].title,'Jaktord hemmelig');
+ assert.equal(ownPreview[0].elapsed,1234);
+ for(const who of ['friend','group','outside']) {
+  const preview=(await payload(inApp,who)).ownPending;
+  assert.deepEqual(preview,[]);
+ }
+ assert.equal((await payload(inApp)).ownPending,undefined);
+ assert.equal((await payload(api+'?view=app&bruker='+saved.profile,'alice')).ownPending,undefined);
+ await status(200,'/api/photo/active','alice');
+ await status(404,media('active'),'alice');await status(404,media('active'),'friend');
+ await run("UPDATE challenges SET start=?,end=? WHERE id='active'",now-7200000,now-1000);
+ assert.deepEqual((await payload(inApp,'alice')).ownPending,[]);
+ assert((await payload()).items.some(x=>x.id==='active'));
+ await status(200,media('active'));
+ await run("UPDATE challenges SET start=?,end=? WHERE id='active'",now,now+3600000);
+
  const list=await payload(api+'?bruker='+saved.profile),row=list.items.find(x=>x.id==='one');
  assert.deepEqual(Object.keys(row).sort(),['day','elapsed','id','interactive','profile','title','username']);
  assert.equal(row.title,'Jaktord hemmelig');assert.equal(row.elapsed,1234);assert.equal(row.interactive,true);assert.match(row.day,/^\d{4}-\d{2}-\d{2}$/);
