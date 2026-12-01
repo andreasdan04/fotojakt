@@ -1,6 +1,6 @@
 import {currentUser,limit} from '@/lib/auth';
 import {member,admin,origin,wrap,json,fail,str,one} from '@/lib/server';
-import {wallPreferences,setWallPreferences,publicWall,refreshOwnWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
+import {wallPreferences,setWallPreferences,publicWall,ownPendingWall,refreshOwnWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
 
 export const dynamic='force-dynamic';
 export const GET=wrap(async(req:Request)=>{
@@ -11,7 +11,12 @@ export const GET=wrap(async(req:Request)=>{
  const u=await currentUser(),viewer=u?await one("SELECT id FROM members WHERE id=? AND status='approved'",u.userId):null;
  const interaction=q.get('interactions');
  if(interaction!==null)return json(await wallInteractions(interaction,viewer?.id||null));
- return json({...await publicWall(viewer?.id||null,q.get('bruker'),q.get('before')),signedIn:!!viewer});
+ const profile=q.get('bruker'),before=q.get('before'),now=Date.now();
+ const [page,ownPending]=await Promise.all([
+  publicWall(viewer?.id||null,profile,before,now),
+  viewer&&q.get('view')==='app'&&!profile&&!before?ownPendingWall(viewer.id,now):null
+ ]);
+ return json({...page,signedIn:!!viewer,...(ownPending?{ownPending}:{})});
 });
 export const POST=wrap(async(req:Request)=>{
  origin(req);
