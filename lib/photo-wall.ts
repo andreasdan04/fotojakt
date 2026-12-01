@@ -117,9 +117,9 @@ export async function refreshOwnWall(user:string,now=Date.now()){
 const notHidden="NOT EXISTS(SELECT 1 FROM settings hidden WHERE hidden.key='wall-hide:'||?||':'||m.id)";
 const publicProfile="m.username,json_extract(w.value,'$.profile') profile";
 const interactionConsent=`json_extract(w.value,'$.version')='${WALL_INTERACTION_VERSION}'`;
-const publicFacing=({id,username,profile,interactive,active,title,start,elapsed}:any)=>interactive||active?
- {id,username,profile,interactive:!!interactive,title:String(title??''),day:osloDay.format(start),elapsed:Math.max(0,Number(elapsed)||0),...(active?{active:true}:{})}:
- {id,username,profile,interactive:false};
+const publicFacing=({id,username,profile,interactive,active,title,start,elapsed,mine}:any)=>interactive||active?
+ {id,username,profile,interactive:!!interactive,title:String(title??''),day:osloDay.format(start),elapsed:Math.max(0,Number(elapsed)||0),...(active?{active:true}:{}),...(mine?{mine:true}:{})}:
+ {id,username,profile,interactive:false,...(mine?{mine:true}:{})};
 
 // Author-only preview is still available when sharing during the hunt is off.
 export async function ownPendingWall(user:string,now=Date.now()){
@@ -142,15 +142,15 @@ export async function publicWall(user:string|null,q:string|null,before:string|nu
   after=await one(`SELECT s.id,s.submitted${publicFrom} WHERE s.id=? AND ${viewerWhere(now,user)} AND ${notHidden} ${q?"AND json_extract(w.value,'$.profile')=?":''}`,before,...(user?[user]:[]),user??'',...(q?[q]:[]));
   if(!after)return {items:[],next:null,account};
  }
- const rows=await all(`SELECT s.id,${publicProfile},(${interactionConsent} AND c.end<=${now}) interactive,c.end>${now} active,
+ const rows=await all(`SELECT s.id,${publicProfile},(${interactionConsent}) interactive,c.end>${now} active,s.user=? mine,
   CASE WHEN ${interactionConsent} THEN c.title END title,CASE WHEN ${interactionConsent} THEN c.start END start,
   CASE WHEN ${interactionConsent} THEN s.elapsed END elapsed${publicFrom} WHERE ${viewerWhere(now,user)} AND ${notHidden}
   ${q?"AND json_extract(w.value,'$.profile')=?":''} ${after?"AND (s.submitted<? OR (s.submitted=? AND s.id<?))":''}
-  ORDER BY s.submitted DESC,s.id DESC LIMIT ?`,...(user?[user]:[]),user??'',...(q?[q]:[]),...(after?[after.submitted,after.submitted,after.id]:[]),PAGE+1);
+  ORDER BY s.submitted DESC,s.id DESC LIMIT ?`,user??'',...(user?[user]:[]),user??'',...(q?[q]:[]),...(after?[after.submitted,after.submitted,after.id]:[]),PAGE+1);
  return {items:rows.slice(0,PAGE).map(publicFacing),next:rows.length>PAGE?rows[PAGE-1].id:null,account};
 }
 export async function visiblePublicPhoto(id:string,viewer:string|null,now=Date.now()){
- const row=await one(`SELECT s.id,s.user,s.key,(${interactionConsent} AND c.end<=${now}) interactive${publicFrom} WHERE s.id=? AND ${viewerWhere(now,viewer)} AND ${notHidden}`,wallId(id),...(viewer?[viewer]:[]),viewer??'');
+ const row=await one(`SELECT s.id,s.user,s.key,(${interactionConsent}) interactive${publicFrom} WHERE s.id=? AND ${viewerWhere(now,viewer)} AND ${notHidden}`,wallId(id),...(viewer?[viewer]:[]),viewer??'');
  if(!row)fail('Bildet er ikke offentlig tilgjengelig.',404);
  return row;
 }
@@ -196,7 +196,7 @@ export async function exportWallChoices(user:string){
  return {preferences,posts,comments,reactions,hiddenAuthors:await hiddenWallAuthors(user)};
 }
 
-const publicInteraction=(now:number)=>`EXISTS(SELECT 1${publicFrom} WHERE s.id=? AND ${publicWhere(now)} AND ${interactionConsent} AND ${notHidden})`;
+const publicInteraction=(now:number,user:string)=>`EXISTS(SELECT 1${publicFrom} WHERE s.id=? AND ${viewerWhere(now,user)} AND ${interactionConsent} AND ${notHidden})`;
 const approvedHandle="m.status='approved' AND m.username IS NOT NULL AND length(m.username) BETWEEN 3 AND 30 AND m.username NOT GLOB '*[^a-z0-9_.]*'";
 const acWithHandle="EXISTS(SELECT 1 FROM members m WHERE m.id=? AND "+approvedHandle+")";
 
@@ -229,9 +229,9 @@ export async function addWallComment(photoId:string,user:string,text:string,publ
  if(findChatWords(text,await chatWords()).length)fail('Kommentaren inneholder ord eller fraser som ikke er tillatt.');
  const id=wallId(photoId),prefix=COMMENT+id+':',fresh=Date.now();
  const saved=await run(`INSERT INTO settings(key,value) SELECT ?,?
-  WHERE ${publicInteraction(fresh)} AND ${acWithHandle}
+  WHERE ${publicInteraction(fresh,user)} AND ${acWithHandle}
   AND (SELECT count(*) FROM settings used WHERE used.key GLOB ?)<?`,
-  prefix+crypto.randomUUID(),JSON.stringify({photo:id,user,text,created:fresh}),id,user,user,prefix+'*',COMMENT_LIMIT);
+  prefix+crypto.randomUUID(),JSON.stringify({photo:id,user,text,created:fresh}),id,user,user,user,prefix+'*',COMMENT_LIMIT);
  if(!saved.meta.changes)fail('Kommentaren kunne ikke lagres. Bildet må fortsatt være offentlig, du trenger et brukernavn og kommentarfeltet kan være fullt.',409);
 }
 export async function setWallReaction(photoId:string,user:string,emoji:unknown){
@@ -239,9 +239,9 @@ export async function setWallReaction(photoId:string,user:string,emoji:unknown){
  if(emoji===null){await run('DELETE FROM settings WHERE key=?',key);return;}
  if(typeof emoji!=='string'||!EMOJIS.includes(emoji))fail('Velg en gyldig reaksjon.');
  const saved=await run(`INSERT INTO settings(key,value) SELECT ?,?
-  WHERE ${publicInteraction(Date.now())} AND ${acWithHandle}
+  WHERE ${publicInteraction(Date.now(),user)} AND ${acWithHandle}
   AND (EXISTS(SELECT 1 FROM settings previous WHERE previous.key=?) OR (SELECT count(*) FROM settings used WHERE used.key GLOB ?)<?)
-  ON CONFLICT(key) DO UPDATE SET value=excluded.value`,key,JSON.stringify({photo:id,user,emoji}),id,user,user,key,prefix+'*',REACTION_LIMIT);
+  ON CONFLICT(key) DO UPDATE SET value=excluded.value`,key,JSON.stringify({photo:id,user,emoji}),id,user,user,user,key,prefix+'*',REACTION_LIMIT);
  if(!saved.meta.changes)fail('Reaksjonen kunne ikke lagres. Bildet må fortsatt være offentlig og du trenger et brukernavn.',409);
 }
 function wallCommentKey(photoId:string,commentId:string){
@@ -262,9 +262,9 @@ export async function reportWallComment(photoId:string,commentId:string,user:str
  const d=db(),key=wallCommentKey(photoId,commentId),report=crypto.randomUUID(),now=Date.now();
  const result=await d.batch([
   d.prepare(`INSERT OR IGNORE INTO photo_admin_reports(id,submission,reporter,reason,created) SELECT ?,?,?,?,?
-   WHERE ${publicInteraction(now)} AND EXISTS(SELECT 1 FROM settings entry JOIN members m ON m.id=json_extract(entry.value,'$.user')
+   WHERE ${publicInteraction(now,user)} AND EXISTS(SELECT 1 FROM settings entry JOIN members m ON m.id=json_extract(entry.value,'$.user')
     WHERE entry.key=? AND m.id!=? AND ${approvedHandle} AND ${notHidden})`)
-   .bind(report,photoId,user,'Offentlig bildekommentar: '+reason,now,photoId,user,key,user,user),
+   .bind(report,photoId,user,'Offentlig bildekommentar: '+reason,now,photoId,user,user,key,user,user),
   d.prepare("INSERT INTO settings(key,value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM photo_admin_reports WHERE id=?)").bind(REPORT+report,JSON.stringify({comment:commentId,photo:photoId,reporter:user}),report),
  ]);
  if(!result[0].meta.changes)fail('Kunne ikke rapportere. Kommentaren kan være utilgjengelig, din egen eller allerede rapportert.',409);
