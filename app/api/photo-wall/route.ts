@@ -1,6 +1,6 @@
 import {currentUser,limit} from '@/lib/auth';
 import {member,admin,origin,wrap,json,fail,str,one} from '@/lib/server';
-import {wallPreferences,setWallPreferences,publicWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
+import {wallPreferences,setWallPreferences,publicWall,refreshOwnWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
 
 export const dynamic='force-dynamic';
 export const GET=wrap(async(req:Request)=>{
@@ -25,6 +25,7 @@ export const POST=wrap(async(req:Request)=>{
  if(b?.action==='reaction'&&b.emoji===null){await setWallReaction(b.id,m.id,null);return json({ok:true})}
  await limit(req,'photo-wall:'+m.id,75);
  switch(b?.action){
+  case 'refresh-archive':await limit(req,'wall-archive-refresh:'+m.id,12);return json(await refreshOwnWall(m.id));
   case 'comment':await limit(req,'wall-comment:'+m.id,12);await addWallComment(b.id,m.id,str(b.text,400),b.public);break;
   case 'reaction':await setWallReaction(b.id,m.id,b.emoji);break;
   case 'report-comment':await limit(req,'wall-report:'+m.id,10);await reportWallComment(b.id,b.comment,m.id,str(b.reason,240));break;
