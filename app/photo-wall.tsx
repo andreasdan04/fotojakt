@@ -3,15 +3,15 @@
 import {useEffect,useState} from 'react';
 import {MessageCircle,Settings2} from 'lucide-react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
-import {WALL_INTERACTION_VERSION} from '@/lib/wall-version';
+import {WALL_EARLY_VERSION,WALL_INTERACTION_VERSION} from '@/lib/wall-version';
 import StableImage from './stable-image';
 import PublicWallDiscussion from './public-wall-discussion';
 
-type Preferences={mode:'private'|'public';chosen:boolean;version:string;profile?:string|null};
-type PublicPhoto={id:string;username:string;profile:string;title?:string|null;day?:string|null;elapsed?:number|null;interactive?:boolean};
+type Preferences={mode:'private'|'public';chosen:boolean;version:string;profile?:string|null;earlySharing?:boolean};
+type PublicPhoto={id:string;username:string;profile:string;title?:string|null;day?:string|null;elapsed?:number|null;interactive?:boolean;active?:boolean};
 type PendingPhoto={id:string;title:string;day:string;end:number;elapsed:number};
 type Page<T>={items:T[];next:string|null};
-type PublicPage=Page<PublicPhoto>&{signedIn:boolean;account?:{username:string}|null;ownPending?:PendingPhoto[]};
+type PublicPage=Page<PublicPhoto>&{signedIn:boolean;account?:{username:string}|null;ownPending?:PendingPhoto[];nextCloseAt?:number};
 type HiddenAuthor={id:string;username:string|null};
 
 async function request<T=unknown>(url='/api/photo-wall',signal?:AbortSignal,body?:object){
@@ -41,7 +41,7 @@ function useWallPreferences(active=true){
    setPrefs(value);window.dispatchEvent(new Event('wall-preferences-updated'));
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
- return {prefs,error,busy,change,retry:()=>setKey(i=>i+1)};
+ return {prefs,setPrefs,error,busy,change,retry:()=>setKey(i=>i+1)};
 }
 function Choices({mode,busy,change}:{mode?:Preferences['mode'];busy:boolean;change:(mode:Preferences['mode'],confirmed?:boolean)=>Promise<void>}){
  const [confirm,setConfirm]=useState(false),[agree,setAgree]=useState(false);
@@ -85,9 +85,16 @@ export function WallPrivacyNotice({ready=true}:{ready?:boolean}){
 }
 
 function OwnWall({onChange}:{onChange:()=>void}){
- const {prefs,error:prefError,busy:prefBusy,change,retry}=useWallPreferences();
+ const {prefs,setPrefs,error:prefError,busy:prefBusy,change,retry}=useWallPreferences();
  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [hidden,setHidden]=useState<HiddenAuthor[]|null>(null);
+ async function changeEarly(enabled:boolean){
+  setError('');setBusy(true);
+  try{
+   setPrefs(await request<Preferences>(undefined,undefined,{action:'early-sharing',enabled,version:WALL_EARLY_VERSION}));
+   onChange();
+  }catch(e:any){setError(e.message)}finally{setBusy(false)}
+ }
  async function loadHidden(){
   try{setHidden((await request<{items:HiddenAuthor[]}>('/api/photo-wall?hidden=1')).items)}
   catch(e:any){setError(e.message)}
@@ -109,6 +116,11 @@ function OwnWall({onChange}:{onChange:()=>void}){
     if(mode==='private'&&prefs.mode==='public'&&!window.confirm('Skjul profilen og alle bildene dine fra den offentlige bildeveggen? Dette sletter ingen bilder.'))return;
     await change(mode,confirmed);onChange();
    }}/></>}
+  {prefs?.mode==='public'&&prefs.chosen&&<div className="profile-settings">
+   <h4>Del under pågående jakt</h4>
+   <p>Hvis du slår på dette, kan innloggede deltakere som har levert i samme jakt se bildet og jakttiden din før jakten er ferdig. Uten dette vises bildet offentlig først etter jaktslutt. Valget gjelder også pågående jakt.</p>
+   <button type="button" className="button" disabled={busy||prefBusy} onClick={()=>{if(prefs.earlySharing||window.confirm('Del innlevering og jakttid under pågående jakt med deltakere som allerede har levert?'))void changeEarly(!prefs.earlySharing)}}>{prefs.earlySharing?'Slå av deling under jakt':'Slå på deling under jakt'}</button>
+  </div>}
   <p className="muted">Hvor lenge bilder lagres, velger du separat under Profil → Innstillinger → Personvern → Bildelagring.</p>
   <ErrorText error={error}/>
   <details onToggle={e=>{if(e.currentTarget.open&&!hidden)void loadHidden()}}>
@@ -134,7 +146,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
  const [signedIn,setSignedIn]=useState(false),[selected,setSelected]=useState<PublicPhoto|null>(null),[report,setReport]=useState(false),[reason,setReason]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[manage,setManage]=useState(false),[revision,setRevision]=useState(0);
  const query='/api/photo-wall'+(profile?'?bruker='+encodeURIComponent(profile):app?'?view=app':'');
- const closes=page?.ownPending?.reduce((earliest,photo)=>Math.min(earliest,photo.end),Infinity)??Infinity;
+ const closes=page?.nextCloseAt??Infinity;
  useEffect(()=>{
   if(!Number.isFinite(closes))return;
   const timer=setTimeout(()=>{setPreview(null);setRevision(n=>n+1)},Math.max(250,Math.min(2147480000,closes-Date.now()+750)));
@@ -166,7 +178,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
  },[app,profile,query,revision]);
  async function more(){
   if(!page?.next||busy)return;setBusy(true);setError('');
-  try{const next=await request<PublicPage>(query+(query.includes('?')?'&':'?')+'before='+encodeURIComponent(page.next));setPage(old=>({...next,ownPending:old?.ownPending,items:[...old?.items||[],...next.items]}))}
+  try{const next=await request<PublicPage>(query+(query.includes('?')?'&':'?')+'before='+encodeURIComponent(page.next));setPage(old=>({...next,ownPending:old?.ownPending,nextCloseAt:old?.nextCloseAt,items:[...old?.items||[],...next.items]}))}
   catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
  function openPhoto(photo:PublicPhoto){setSelected(photo);setReason('');setReport(false);setError('')}
@@ -180,7 +192,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
  }
  const sections:{key:string;items:PublicPhoto[]}[]=[];
  for(const photo of page?.items||[]){
-  const key=JSON.stringify([photo.day??null,photo.title??null]);
+  const key=JSON.stringify([photo.day??null,photo.title??null,!!photo.active]);
   const last=sections.at(-1);
   if(last?.key===key)last.items.push(photo);else sections.push({key,items:[photo]});
  }
@@ -190,13 +202,13 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
    {app&&<button type="button" className="button compact-filter" aria-expanded={manage} onClick={()=>setManage(v=>!v)}><Settings2 size={16} aria-hidden="true"/> Min deling</button>}
    {profile&&<button type="button" className="button" onClick={()=>setProfile(null)}>Hele bildeveggen</button>}
   </div>
-  <p className="feed-selection public-wall-note">Bilder fra offentlige profiler vises når jakten er ferdig.{!app&&<> <a className="underline" href="/personvern">Kontakt Foto Jakt</a> om noe bør tas ned.</>}</p>
+  <p className="feed-selection public-wall-note">Lever i samme jakt for å se bilder som er delt under jakten. Resten vises etter jaktslutt.{!app&&<> <a className="underline" href="/personvern">Kontakt Foto Jakt</a> om noe bør tas ned.</>}</p>
   {manage&&<OwnWall onChange={()=>setRevision(n=>n+1)}/>}
   {!selected&&<ErrorText error={error}/>}
   {!!message&&<p role="status">{message}</p>}
   {!page&&!error&&<p role="status" className="feed-selection">Laster offentlige bilder …</p>}
   {!page&&error&&<button type="button" className="button" onClick={()=>setRevision(n=>n+1)}>Prøv igjen</button>}
-  {page?.ownPending?.map((photo,index)=><section className="feed-day" key={photo.id}>
+  {page?.ownPending?.filter(photo=>!page.items.some(item=>item.id===photo.id)).map((photo,index)=><section className="feed-day" key={photo.id}>
    <div className="day-divider"><span>{displayDay(photo.day)}</span><h3>{photo.title} <span className="hunt-status hunt-status-active">Pågår</span></h3><p>Din innlevering · Bare synlig for deg her til jakten er ferdig.</p></div>
    <article className="photo feed-post">
     <div className="post-header"><strong>Mitt bilde</strong><span className="hunt-status hunt-status-complete">Forhåndsvisning</span></div>
@@ -208,7 +220,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
   </section>)}
   {page?.items.length===0&&<p className="panel">{profile?'Ingen offentlige bilder fra denne kontoen.':'Ingen offentlige bilder fra avsluttede jakter ennå.'}</p>}
   {sections.map(({key,items},sectionIndex)=><section className="feed-day" key={key+':'+items[0].id}>
-   <div className="day-divider">{items[0].day&&<span>{displayDay(items[0].day)}</span>}<h3>{items[0].title||'Tidligere jakter'}</h3></div>
+   <div className="day-divider">{items[0].day&&<span>{displayDay(items[0].day)}</span>}<h3>{items[0].title||'Tidligere jakter'} {items[0].active&&<span className="hunt-status hunt-status-active">Pågår</span>}</h3></div>
    <div className="feed-posts">{items.map((photo,index)=><article key={photo.id} className="photo feed-post">
     <div className="post-header"><a className="post-author no-underline" href={'/bildevegg?bruker='+encodeURIComponent(photo.profile)} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();setProfile(photo.profile)}}}>
      <span className="avatar" aria-hidden="true">{photo.username.slice(0,1).toUpperCase()}</span><span><strong>@{photo.username}</strong><small>Offentlig · Foto Jakt</small></span>
@@ -231,7 +243,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
   <Dialog open={!!selected} onOpenChange={v=>{if(!v&&!busy){setSelected(null);setError('')}}}>
    <DialogContent className="!max-w-lg max-h-[92dvh] overflow-y-auto">
     <DialogTitle>Bilde fra @{selected?.username}</DialogTitle>
-    <DialogDescription>{selected?.elapsed!=null?displayElapsed(selected.elapsed)+' · ':''}Delt fra en offentlig profil.</DialogDescription>
+    <DialogDescription>{selected?.elapsed!=null?displayElapsed(selected.elapsed)+' · ':''}{selected?.active?'Delt med deltakere som har levert.':'Delt fra en offentlig profil.'}</DialogDescription>
     {selected&&<img src={'/api/photo-wall/media/'+encodeURIComponent(selected.id)} alt={'Offentlig bilde fra @'+selected.username} className="max-h-[55dvh] w-full object-contain"/>}
     <ErrorText error={error}/>
     {selected?.interactive&&<PublicWallDiscussion key={selected.id} id={selected.id} signedIn={signedIn}/>}
