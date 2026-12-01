@@ -1,8 +1,9 @@
-import {all,db,fail,one,run} from './server';
+import {all,bucket,db,fail,one,run} from './server';
 import {expiredPhotoCondition} from './photo-retention';
-import {retainedPhotoFile} from './photo-access';
+import {photoJournalKey,retainedPhotoFile} from './photo-access';
 import {WALL_VERSION,WALL_INTERACTION_VERSION} from './wall-version';
 import {chatWords,findChatWords} from './chat-word-filter';
+import {stripImageMetadata} from './image-privacy';
 
 const POST='wall-post:', CHOICE='wall-choice:', HIDDEN='wall-hide:', MODERATED='wall-moderated:';
 const PAGE=18;
@@ -53,7 +54,46 @@ const hasPublicProfile=`json_extract(w.value,'$.mode')='public' AND json_extract
 const accountsFrom=" FROM settings w JOIN members m ON m.id=substr(w.key,13)";
 const publicFrom=" FROM submissions s JOIN members m ON m.id=s.user JOIN settings w ON w.key='wall-choice:'||s.user JOIN challenges c ON c.id=s.challenge";
 const retained=(now:number)=>`s.key!='' AND NOT EXISTS(SELECT 1 FROM submissions WHERE id=s.id AND (${expiredPhotoCondition(now)}))`;
-const publicWhere=(now:number)=>`${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.end<=${now} AND ${retained(now)} AND EXISTS(SELECT 1 FROM settings WHERE key='metadata-cleaned:'||s.key) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)`;
+const eligibleForWall=(now:number)=>`${hasPublicProfile} AND s.valid=1 AND c.start>0 AND c.end<=${now} AND ${retained(now)} AND NOT EXISTS(SELECT 1 FROM settings WHERE key='wall-moderated:'||s.id)`;
+const metadataChecked="EXISTS(SELECT 1 FROM settings WHERE key='metadata-cleaned:'||s.key)";
+const publicWhere=(now:number)=>`${eligibleForWall(now)} AND ${metadataChecked}`;
+const repairBatch=6;
+
+// Older upload versions stripped EXIF but didn't record the check. Repair
+// only the signed-in member's already opted-in archive; never trust bytes
+// solely because they were uploaded by an older client.
+export async function refreshOwnWall(user:string,now=Date.now()){
+ const rows=await all(`SELECT s.id,s.key${publicFrom} WHERE s.user=? AND ${eligibleForWall(now)} AND NOT ${metadataChecked}
+  AND NOT EXISTS(SELECT 1 FROM settings WHERE key='metadata-retry:'||s.key AND CAST(value AS INTEGER)>?)
+  ORDER BY s.submitted DESC,s.id DESC LIMIT ?`,user,now,repairBatch+1);
+ let recovered=0;
+ const storage=bucket();
+ for(const {id,key} of rows.slice(0,repairBatch)){
+  try{
+   const journal=await photoJournalKey(key);
+   const file=await retainedPhotoFile(key);
+   if(!file||file.size>6*1024*1024)throw Error('Unavailable image');
+   const original=await file.arrayBuffer();
+   const sanitized=stripImageMetadata(original,'image/jpeg');
+   // The sanitizer preserves the JPEG scan and only removes segments/trailing
+   // data. If its length changed, replace only the same still-existing object.
+   if(sanitized.length!==original.byteLength){
+    if(await storage.head(journal))continue;
+    const replaced=await storage.put(key,sanitized,{onlyIf:{etagMatches:file.etag},httpMetadata:{contentType:'image/jpeg'}});
+    if(!replaced)continue;
+   }
+   if(await storage.head(journal))continue;
+   const result=await run(`INSERT OR IGNORE INTO settings(key,value) SELECT ?,? WHERE EXISTS(
+    SELECT 1${publicFrom} WHERE s.id=? AND s.user=? AND s.key=? AND ${eligibleForWall(Date.now())})`,'metadata-cleaned:'+key,String(now),id,user,key);
+   recovered+=result.meta.changes;
+  }catch{
+   await run(`INSERT INTO settings(key,value) SELECT ?,? WHERE EXISTS(
+    SELECT 1${publicFrom} WHERE s.id=? AND s.user=? AND s.key=? AND ${eligibleForWall(Date.now())})
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value`,'metadata-retry:'+key,String(now+86400000),id,user,key);
+  }
+ }
+ return {recovered,more:rows.length>repairBatch};
+}
 const notHidden="NOT EXISTS(SELECT 1 FROM settings hidden WHERE hidden.key='wall-hide:'||?||':'||m.id)";
 const publicProfile="m.username,json_extract(w.value,'$.profile') profile";
 const interactionConsent=`json_extract(w.value,'$.version')='${WALL_INTERACTION_VERSION}'`;
