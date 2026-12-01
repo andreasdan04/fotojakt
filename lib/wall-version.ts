@@ -1,2 +1,3 @@
 export const WALL_VERSION='2026-11-29.2';
 export const WALL_INTERACTION_VERSION='2026-11-29.3';
+export const WALL_EARLY_VERSION='2026-12-01.1';
