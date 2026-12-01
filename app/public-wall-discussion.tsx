@@ -7,7 +7,7 @@ const reactionsLabel=['Hjerte','Liker','Latter','Applaus','Ild','Kamera'];
 type Comment={id:string;text:string;username:string;mine:boolean;canDelete?:boolean};
 type Discussion={comments:Comment[];reactions:{emoji:string;count:number;mine:boolean}[];canPost:boolean};
 
-export default function PublicWallDiscussion({id,signedIn}:{id:string;signedIn:boolean}){
+export default function PublicWallDiscussion({id,signedIn,active=false}:{id:string;signedIn:boolean;active?:boolean}){
  const [data,setData]=useState<Discussion|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [draft,setDraft]=useState(''),[report,setReport]=useState(''),[reason,setReason]=useState(''),[message,setMessage]=useState(''),[retry,setRetry]=useState(0);
  async function load(signal?:AbortSignal){
@@ -47,7 +47,7 @@ export default function PublicWallDiscussion({id,signedIn}:{id:string;signedIn:b
    </article>)}
    {data.canPost?<form className="space-y-2" onSubmit={e=>{e.preventDefault();void act('comment',{text:draft,public:true},()=>setDraft(''))}}>
     <label className="field">Skriv en offentlig kommentar<textarea rows={2} maxLength={400} value={draft} onChange={e=>setDraft(e.target.value)} required/></label>
-    <p className="muted">Alle kan se kommentaren og brukernavnet ditt. Det gjør ikke profilen eller bildene dine offentlige.</p>
+    <p className="muted">{active?'Bare deltakere som kan se bildet, kan lese kommentaren nå. Etter jakten kan alle se den og brukernavnet ditt.':'Alle kan se kommentaren og brukernavnet ditt.'} Det gjør ikke profilen eller bildene dine offentlige.</p>
     <button type="submit" className="primary" disabled={busy||!draft.trim()}>Publiser kommentar</button>
    </form>:<p className="muted">{signedIn?'Velg et brukernavn i Foto Jakt for å kommentere.':<>Alle kan lese. <a className="underline" href="/app">Logg inn i Foto Jakt</a> for å kommentere eller reagere.</>}</p>}
   </>}
