@@ -204,10 +204,22 @@ try{
  await status(200,media('expired'));
  await run("INSERT INTO settings(key,value) VALUES('photo-retention:alice',?)",JSON.stringify({mode:'90-days'}));
  await status(404,media('expired'));assert(!(await payload()).items.some(x=>x.id==='expired'));
- // Legacy bytes are not sent until the existing cleanup actually sanitizes and marks them.
- await bucket.put('photos/private-key-dirty',clean);
- await run("INSERT INTO settings(key,value) VALUES('metadata-cleaned:photos/private-key-dirty',?)",String(now));
- await status(200,media('dirty'));
+ // Reproduce old uploads without a marker: public reads and other people's
+ // repair requests must not expose them, and privacy choices still win.
+ const repair={action:'refresh-archive'};
+ await status(401,api,undefined,repair);
+ assert.deepEqual(await payload(api,'outside',repair),{recovered:0,more:false});
+ await status(404,media('dirty'));
+ await payload(api,'alice',privacy('private'));
+ assert.deepEqual(await payload(api,'alice',repair),{recovered:0,more:false});
+ await payload(api,'alice',privacy());
+ assert.deepEqual(await payload(api,'alice',repair),{recovered:1,more:false});
+ assert.deepEqual(await payload(api,'alice',repair),{recovered:0,more:false});
+ const repaired=await status(200,media('dirty'));
+ assert.deepEqual(Buffer.from(await repaired.arrayBuffer()),clean);
+ assert.deepEqual(Buffer.from(await (await bucket.get('photos/private-key-dirty')).arrayBuffer()),clean);
+ await status(404,media('active'));await status(404,media('one'),'friend');
+ assert.deepEqual(await one("SELECT valid,elapsed FROM submissions WHERE id='dirty'"),{valid:1,elapsed:1234});
  // API deletion takes effect for listing, bytes and public interactions, not score.
  await payload(api,'outside',comment('two','Blir slettet med bildet'));
  await payload(api,'outside',{action:'reaction',id:'two',emoji:'🔥'});
