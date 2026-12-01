@@ -475,3 +475,15 @@ body[data-holiday="christmas"] .fj-landing-figure{outline:1px solid var(--holida
 .christmas-snow i:nth-child(3n){width:2px;height:2px}
 @keyframes fj-christmas-snow{0%{opacity:0;transform:translate(0,-5px)}20%,65%{opacity:.67}100%{opacity:0;transform:translate(18px,70px)}}
 @media(prefers-reduced-motion:reduce){.christmas-snow{display:none}}
+
+/* Public feed, aligned with the in-app group/day layout. */
+.public-wall{display:grid;gap:12px}
+.public-wall-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.public-wall-toolbar h2{font-size:clamp(19px,4vw,24px);line-height:1.25;font-weight:650;margin:0}
+.public-wall-toolbar .button{display:inline-flex;gap:7px;align-items:center;min-height:44px}
+.public-wall-note{margin-top:0;margin-bottom:0;line-height:1.45}
+.public-wall .day-divider h3{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;font-size:18px;font-weight:650;grid-row:1;grid-column:1}
+.public-wall .day-divider>span{justify-self:end}
+.public-wall .day-divider>p{grid-column:1/-1}
+.public-wall .feed-post .stable-image{background:#eaf0f7}
+html.dark .public-wall .feed-post .stable-image{background:#182437}
