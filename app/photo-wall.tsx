@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
+import {MessageCircle,Settings2} from 'lucide-react';
 import {Dialog,DialogContent,DialogDescription,DialogTitle} from '@/components/ui/dialog';
 import {WALL_INTERACTION_VERSION} from '@/lib/wall-version';
 import StableImage from './stable-image';
@@ -8,8 +9,9 @@ import PublicWallDiscussion from './public-wall-discussion';
 
 type Preferences={mode:'private'|'public';chosen:boolean;version:string;profile?:string|null};
 type PublicPhoto={id:string;username:string;profile:string;title?:string|null;day?:string|null;elapsed?:number|null;interactive?:boolean};
+type PendingPhoto={id:string;title:string;day:string;end:number;elapsed:number};
 type Page<T>={items:T[];next:string|null};
-type PublicPage=Page<PublicPhoto>&{signedIn:boolean;account?:{username:string}|null};
+type PublicPage=Page<PublicPhoto>&{signedIn:boolean;account?:{username:string}|null;ownPending?:PendingPhoto[]};
 type HiddenAuthor={id:string;username:string|null};
 
 async function request<T=unknown>(url='/api/photo-wall',signal?:AbortSignal,body?:object){
@@ -128,9 +130,16 @@ function displayDay(day:string|null|undefined){
 
 export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:boolean;initialProfile?:string|null}){
  const [profile,setProfile]=useState<string|null>(initialProfile),[page,setPage]=useState<PublicPage|null>(null);
+ const [preview,setPreview]=useState<PendingPhoto|null>(null);
  const [signedIn,setSignedIn]=useState(false),[selected,setSelected]=useState<PublicPhoto|null>(null),[report,setReport]=useState(false),[reason,setReason]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[manage,setManage]=useState(false),[revision,setRevision]=useState(0);
- const query='/api/photo-wall'+(profile?'?bruker='+encodeURIComponent(profile):'');
+ const query='/api/photo-wall'+(profile?'?bruker='+encodeURIComponent(profile):app?'?view=app':'');
+ const closes=page?.ownPending?.reduce((earliest,photo)=>Math.min(earliest,photo.end),Infinity)??Infinity;
+ useEffect(()=>{
+  if(!Number.isFinite(closes))return;
+  const timer=setTimeout(()=>{setPreview(null);setRevision(n=>n+1)},Math.max(250,Math.min(2147480000,closes-Date.now()+750)));
+  return()=>clearTimeout(timer);
+ },[closes]);
  useEffect(()=>{
   const controller=new AbortController();setPage(null);setError('');
   (async()=>{
@@ -138,6 +147,8 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
    if(controller.signal.aborted)return;
    setPage(initial);setSignedIn(initial.signedIn);
    if(!app||!initial.signedIn||profile)return;
+   // Paint the feed and start priority photos before archive maintenance.
+   await new Promise(resolve=>setTimeout(resolve,900));
    let recovered=0;
    try{
     for(let batch=0;batch<4&&!controller.signal.aborted;batch++){
@@ -155,7 +166,7 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
  },[app,profile,query,revision]);
  async function more(){
   if(!page?.next||busy)return;setBusy(true);setError('');
-  try{const next=await request<PublicPage>(query+(profile?'&':'?')+'before='+encodeURIComponent(page.next));setPage(old=>({...next,items:[...old?.items||[],...next.items]}))}
+  try{const next=await request<PublicPage>(query+(query.includes('?')?'&':'?')+'before='+encodeURIComponent(page.next));setPage(old=>({...next,ownPending:old?.ownPending,items:[...old?.items||[],...next.items]}))}
   catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
  function openPhoto(photo:PublicPhoto){setSelected(photo);setReason('');setReport(false);setError('')}
@@ -167,33 +178,56 @@ export default function PublicPhotoWall({app=false,initialProfile=null}:{app?:bo
    if(action==='hide')setRevision(n=>n+1);
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
- return <section className="feed-wrap space-y-4" aria-label="Offentlige bilder">
-  <div className="panel space-y-3">
-   <div className="flex flex-wrap items-start justify-between gap-2">
-    <div><span className="eyebrow">FOTO JAKT</span><h2>{profile&&page?.account?'@'+page.account.username:'Offentlig bildevegg'}</h2></div>
-    {app&&<button type="button" className="button" aria-expanded={manage} onClick={()=>setManage(v=>!v)}>Min deling</button>}
-   </div>
-   <p>Her vises bilder fra avsluttede jakter på profiler som har valgt å være offentlige.</p>
-   {profile&&<button type="button" className="button" onClick={()=>setProfile(null)}>Til hele bildeveggen</button>}
-   {!app&&<p>Er det et bilde av deg eller noe som bør tas ned? <a className="underline" href="/personvern">Kontakt Foto Jakt</a>.</p>}
+ const sections:{key:string;items:PublicPhoto[]}[]=[];
+ for(const photo of page?.items||[]){
+  const key=JSON.stringify([photo.day??null,photo.title??null]);
+  const last=sections.at(-1);
+  if(last?.key===key)last.items.push(photo);else sections.push({key,items:[photo]});
+ }
+ return <section className="feed-wrap public-wall" aria-label="Offentlige bilder">
+  <div className="feed-toolbar public-wall-toolbar">
+   <h2>{profile&&page?.account?'@'+page.account.username:'Offentlig bildevegg'}</h2>
+   {app&&<button type="button" className="button compact-filter" aria-expanded={manage} onClick={()=>setManage(v=>!v)}><Settings2 size={16} aria-hidden="true"/> Min deling</button>}
+   {profile&&<button type="button" className="button" onClick={()=>setProfile(null)}>Hele bildeveggen</button>}
   </div>
+  <p className="feed-selection public-wall-note">Bilder fra offentlige profiler vises når jakten er ferdig.{!app&&<> <a className="underline" href="/personvern">Kontakt Foto Jakt</a> om noe bør tas ned.</>}</p>
   {manage&&<OwnWall onChange={()=>setRevision(n=>n+1)}/>}
   {!selected&&<ErrorText error={error}/>}
   {!!message&&<p role="status">{message}</p>}
-  {!page&&!error&&<p role="status">Laster offentlige bilder …</p>}
+  {!page&&!error&&<p role="status" className="feed-selection">Laster offentlige bilder …</p>}
   {!page&&error&&<button type="button" className="button" onClick={()=>setRevision(n=>n+1)}>Prøv igjen</button>}
-  {page?.items.length===0&&<p className="panel">{profile?'Ingen offentlige bilder fra denne kontoen.':'Ingen har delt bilder offentlig ennå.'}</p>}
-  {page&&<div className="feed-posts">{page.items.map(photo=><article key={photo.id} className="photo feed-post">
-   <div className="post-header"><a className="post-author no-underline" href={'/bildevegg?bruker='+encodeURIComponent(photo.profile)} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();setProfile(photo.profile)}}}>
-    <span className="avatar" aria-hidden="true">{photo.username.slice(0,1).toUpperCase()}</span><span><strong>@{photo.username}</strong><small>Foto Jakt{displayDay(photo.day)?' · '+displayDay(photo.day):''}</small></span>
-   </a></div>
-   <button type="button" className="post-image block w-full cursor-zoom-in" onClick={()=>openPhoto(photo)} aria-label={'Åpne bildet til @'+photo.username+' i stor visning'}>
-    <StableImage src={'/api/photo-wall/media/'+encodeURIComponent(photo.id)} alt={'Offentlig bilde fra @'+photo.username} loading="lazy"/>
-    {(photo.title||photo.elapsed!=null)&&<span className="photo-labels">{photo.title&&<span className="photo-word">Ord: {photo.title}</span>}{photo.elapsed!=null&&<span className="photo-time" aria-label="Tid brukt">{displayElapsed(photo.elapsed)}</span>}</span>}
-   </button>
-   <div className="photo-body"><button type="button" className="button" onClick={()=>openPhoto(photo)}>{photo.interactive?'Kommentarer og reaksjoner':'Vis bilde'}</button></div>
-  </article>)}</div>}
-  {page?.next&&<button type="button" className="button" disabled={busy} onClick={more}>Vis flere bilder</button>}
+  {page?.ownPending?.map((photo,index)=><section className="feed-day" key={photo.id}>
+   <div className="day-divider"><span>{displayDay(photo.day)}</span><h3>{photo.title} <span className="hunt-status hunt-status-active">Pågår</span></h3><p>Din innlevering · Bare synlig for deg her til jakten er ferdig.</p></div>
+   <article className="photo feed-post">
+    <div className="post-header"><strong>Mitt bilde</strong><span className="hunt-status hunt-status-complete">Forhåndsvisning</span></div>
+    <button type="button" className="post-image block w-full cursor-zoom-in" onClick={()=>setPreview(photo)} aria-label="Åpne min innlevering">
+     <StableImage src={'/api/photo/'+encodeURIComponent(photo.id)} alt="Min innlevering" loading={index===0?'eager':'lazy'} fetchPriority={index===0?'high':'auto'} decoding="async"/>
+     <span className="photo-labels"><span className="photo-time" aria-label="Tid brukt">{displayElapsed(photo.elapsed)}</span></span>
+    </button>
+   </article>
+  </section>)}
+  {page?.items.length===0&&<p className="panel">{profile?'Ingen offentlige bilder fra denne kontoen.':'Ingen offentlige bilder fra avsluttede jakter ennå.'}</p>}
+  {sections.map(({key,items},sectionIndex)=><section className="feed-day" key={key+':'+items[0].id}>
+   <div className="day-divider">{items[0].day&&<span>{displayDay(items[0].day)}</span>}<h3>{items[0].title||'Tidligere jakter'}</h3></div>
+   <div className="feed-posts">{items.map((photo,index)=><article key={photo.id} className="photo feed-post">
+    <div className="post-header"><a className="post-author no-underline" href={'/bildevegg?bruker='+encodeURIComponent(photo.profile)} onClick={e=>{if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey){e.preventDefault();setProfile(photo.profile)}}}>
+     <span className="avatar" aria-hidden="true">{photo.username.slice(0,1).toUpperCase()}</span><span><strong>@{photo.username}</strong><small>Offentlig · Foto Jakt</small></span>
+    </a></div>
+    <button type="button" className="post-image block w-full cursor-zoom-in" onClick={()=>openPhoto(photo)} aria-label={'Åpne bildet til @'+photo.username+' i stor visning'}>
+     <StableImage src={'/api/photo-wall/media/'+encodeURIComponent(photo.id)} alt={'Offentlig bilde fra @'+photo.username} loading={sectionIndex===0&&index===0?'eager':'lazy'} fetchPriority={sectionIndex===0&&index===0&&!page?.ownPending?.length?'high':'auto'} decoding="async"/>
+     {photo.elapsed!=null&&<span className="photo-labels"><span className="photo-time" aria-label="Tid brukt">{displayElapsed(photo.elapsed)}</span></span>}
+    </button>
+    <div className="photo-body"><button type="button" className="button" onClick={()=>openPhoto(photo)}>{photo.interactive?<><MessageCircle size={16} aria-hidden="true"/> Kommentarer og reaksjoner</>:'Vis bilde'}</button></div>
+   </article>)}</div>
+  </section>)}
+  {page?.next&&<div className="feed-toolbar"><button type="button" className="button" disabled={busy} onClick={more}>Vis flere bilder</button></div>}
+  <Dialog open={!!preview} onOpenChange={v=>{if(!v)setPreview(null)}}>
+   <DialogContent className="!max-w-lg max-h-[92dvh] overflow-y-auto">
+    <DialogTitle>Min innlevering</DialogTitle>
+    <DialogDescription>Forhåndsvisning bare for deg. Jakten pågår fortsatt.</DialogDescription>
+    {preview&&<img src={'/api/photo/'+encodeURIComponent(preview.id)} alt="Min innlevering i stor visning" className="max-h-[55dvh] w-full object-contain"/>}
+   </DialogContent>
+  </Dialog>
   <Dialog open={!!selected} onOpenChange={v=>{if(!v&&!busy){setSelected(null);setError('')}}}>
    <DialogContent className="!max-w-lg max-h-[92dvh] overflow-y-auto">
     <DialogTitle>Bilde fra @{selected?.username}</DialogTitle>
