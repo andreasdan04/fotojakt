@@ -1,6 +1,6 @@
 import {currentUser,limit} from '@/lib/auth';
 import {member,admin,origin,wrap,json,fail,str,one} from '@/lib/server';
-import {wallPreferences,setWallPreferences,publicWall,ownPendingWall,refreshOwnWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
+import {wallPreferences,setWallPreferences,setEarlyWallSharing,publicWall,ownPendingWall,refreshOwnWall,reportWallPhoto,hideWallAuthor,unhideWallAuthor,hiddenWallAuthors,moderateWallPhoto,wallInteractions,addWallComment,deleteWallComment,setWallReaction,reportWallComment} from '@/lib/photo-wall';
 
 export const dynamic='force-dynamic';
 export const GET=wrap(async(req:Request)=>{
@@ -12,17 +12,20 @@ export const GET=wrap(async(req:Request)=>{
  const interaction=q.get('interactions');
  if(interaction!==null)return json(await wallInteractions(interaction,viewer?.id||null));
  const profile=q.get('bruker'),before=q.get('before'),now=Date.now();
- const [page,ownPending]=await Promise.all([
+ const appWall=q.get('view')==='app'&&!profile&&!before;
+ const [page,ownPending,closing]=await Promise.all([
   publicWall(viewer?.id||null,profile,before,now),
-  viewer&&q.get('view')==='app'&&!profile&&!before?ownPendingWall(viewer.id,now):null
+  viewer&&appWall?ownPendingWall(viewer.id,now):null,
+  appWall?one('SELECT MIN(end) end FROM challenges WHERE start>0 AND start<=? AND end>?',now,now):null
  ]);
- return json({...page,signedIn:!!viewer,...(ownPending?{ownPending}:{})});
+ return json({...page,signedIn:!!viewer,...(ownPending?{ownPending}:{}),...(closing?.end?{nextCloseAt:Number(closing.end)}:{})});
 });
 export const POST=wrap(async(req:Request)=>{
  origin(req);
  if(!req.headers.get('content-type')?.startsWith('application/json'))fail('Bruk JSON.');
  if(Number(req.headers.get('content-length')||0)>4096)fail('Forespørselen er for stor.',413);
  const m=await member(),b=await req.json() as any;
+ if(b?.action==='early-sharing'&&b.enabled===false)return json(await setEarlyWallSharing(m.id,false,b.version));
  if(b?.action==='privacy'&&b.mode==='private')return json(await setWallPreferences(m.id,b.mode,b.version));
  if(b?.action==='unpublish'||b?.action==='publish')fail('Oppdater appen. Velg privat for å fjerne bildene dine fra veggen.',410);
  // Withdrawal and own deletion must still work after a rate cap or unpublish.
@@ -30,6 +33,7 @@ export const POST=wrap(async(req:Request)=>{
  if(b?.action==='reaction'&&b.emoji===null){await setWallReaction(b.id,m.id,null);return json({ok:true})}
  await limit(req,'photo-wall:'+m.id,75);
  switch(b?.action){
+  case 'early-sharing':return json(await setEarlyWallSharing(m.id,b.enabled,b.version));
   case 'refresh-archive':await limit(req,'wall-archive-refresh:'+m.id,12);return json(await refreshOwnWall(m.id));
   case 'comment':await limit(req,'wall-comment:'+m.id,12);await addWallComment(b.id,m.id,str(b.text,400),b.public);break;
   case 'reaction':await setWallReaction(b.id,m.id,b.emoji);break;
