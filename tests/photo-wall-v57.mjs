@@ -117,6 +117,27 @@ try{
  assert.equal((await payload(api+'?view=app&bruker='+saved.profile,'alice')).ownPending,undefined);
  await status(200,'/api/photo/active','alice');
  await status(404,media('active'),'alice');await status(404,media('active'),'friend');
+ const early={action:'early-sharing',enabled:true,version:'2026-12-01.1'};
+ await status(401,api,undefined,early);
+ await status(409,api,'outside',early);
+ await status(400,api,'alice',{...early,version:'old'});
+ // Submission receipt unlocks this hunt only and doesn't require a public viewer profile.
+ await run("INSERT INTO submissions(id,challenge,user,key,submitted,elapsed,valid) VALUES('viewer-receipt','active','friend','photos/test-viewer',?,2222,1)",now);
+ assert(!(await payload(inApp,'friend')).items.some(x=>x.id==='active'),'legacy public consent waits until close');
+ assert.equal((await payload(api,'alice',early)).earlySharing,true);
+ const unlocked=(await payload(inApp,'friend')).items.find(x=>x.id==='active');
+ assert.equal(unlocked.active,true);assert.equal(unlocked.interactive,false);
+ assert((await payload(api+'?bruker='+saved.profile,'friend')).items.some(x=>x.id==='active'));
+ assert(!(await payload(inApp,'group')).items.some(x=>x.id==='active'));
+ assert(!(await payload()).items.some(x=>x.id==='active'));
+ assert.equal((await payload(inApp,'group')).nextCloseAt,now+3600000);
+ assert.deepEqual(Buffer.from(await (await status(200,media('active'),'friend')).arrayBuffer()),clean);
+ await status(404,media('active'),'group');await status(404,media('active'));
+ await status(409,api,'friend',comment('active'));
+ assert.equal((await payload(api,'alice',{...early,enabled:false})).earlySharing,undefined);
+ await status(404,media('active'),'friend');
+ await run("DELETE FROM submissions WHERE id='viewer-receipt'");
+
  await run("UPDATE challenges SET start=?,end=? WHERE id='active'",now-7200000,now-1000);
  assert.deepEqual((await payload(inApp,'alice')).ownPending,[]);
  assert((await payload()).items.some(x=>x.id==='active'));
